@@ -131,6 +131,11 @@ const ArchiveController = {
        } catch (e) { console.warn('getArchiveMetadata: failed to parse draft metadata_json: ' + e.message); }
     }
 
+    if (metadata.lokasi_simpan && (metadata.lokasi_simpan.startsWith('http://') || metadata.lokasi_simpan.startsWith('https://'))) {
+       metadata._lokasi_simpan_url = metadata.lokasi_simpan;
+       metadata.lokasi_simpan = log.final_file_name || '';
+    }
+
     return {
        archiveId: log.archive_id,
        year: year,
@@ -220,10 +225,12 @@ const ArchiveController = {
       const sourceFileId = ConfigRepository.deleteDraftLog(payload.archiveId);
       if (sourceFileId) {
         CacheHelper.invalidate(year);
-        try {
-          DriveApp.getFileById(sourceFileId).setTrashed(true);
-        } catch (e) {
-          console.error('deleteDraft: failed to trash source file ' + sourceFileId + ': ' + e.message);
+        if (DriveService._isFileUnderInbox_(sourceFileId, year)) {
+          try {
+            DriveApp.getFileById(sourceFileId).setTrashed(true);
+          } catch (e) {
+            console.error('deleteDraft: failed to trash source file ' + sourceFileId + ': ' + e.message);
+          }
         }
       }
       return { success: true };
@@ -294,10 +301,16 @@ const ArchiveController = {
     return metadata;
   },
 
-  _validateUniqueMetadata: function(payload, activity, subActivity, currentRowNumber) {
+  _validateUniqueMetadata: function(payload, activity, subActivity, currentRowNumber, currentOriginalItemNumber) {
     const existingPairs = SpreadsheetService.listExistingItemNumbers(activity, subActivity);
-    const rawIncomingItem = String(payload.metadata.nomor_item_arsip || '').trim();
+    const rawIncomingItem = String((payload.metadata && payload.metadata.nomor_item_arsip) || payload.nomor_item_arsip || '').trim();
     const incomingItemNumber = rawIncomingItem ? rawIncomingItem.replace(/^0+/, '').padStart(2, '0') : '';
+    if (!incomingItemNumber) return;
+
+    if (currentOriginalItemNumber) {
+      const normalizedOriginal = String(currentOriginalItemNumber).trim().replace(/^0+/, '').padStart(2, '0');
+      if (incomingItemNumber === normalizedOriginal) return;
+    }
 
     existingPairs.forEach(function(pair) {
       if (currentRowNumber && pair.rowNumber === currentRowNumber) return;
@@ -509,10 +522,9 @@ const ArchiveController = {
 
     // Web app berjalan sebagai pemilik deployment. Karena itu setiap ID mentah
     // dari client wajib dibatasi ke workspace portal sebelum DriveApp dipanggil.
-    requireWithinWorkspace_(payload.sourceFileId, payload.year);
+    const sourceFile = requireReadableArchiveSource_(payload.sourceFileId);
     requireWithinWorkspace_(payload.targetFolderId, payload.year);
 
-    const sourceFile = DriveApp.getFileById(cleanId_(payload.sourceFileId));
     const finalFile = DriveService.copyToFinalFolder(
       sourceFile, payload.targetFolderId, payload.finalFileName, payload.year || ''
     );
@@ -538,40 +550,39 @@ const ArchiveController = {
     Validator.requireString(payload.finalFileId, 'Final File ID');
     Validator.requireString(payload.sourceFileId, 'Source File ID');
 
-    requireWithinWorkspace_(payload.sourceFileId, year);
-    requireWithinWorkspace_(payload.finalFileId, year);
+    _requirePendingCopy_(payload.finalFileId);
     if (payload.targetFolderId) requireWithinWorkspace_(payload.targetFolderId, year);
 
     const finalFile = DriveApp.getFileById(cleanId_(payload.finalFileId));
     const metadata = payload.metadata || {};
     const createdBy = payload.createdBy || '';
+    const autoItemNumber = payload.autoItemNumber === true || getArchiveItemNumberMode_(metadata) === 'AUTO';
+    metadata._nomor_item_arsip_mode = autoItemNumber ? 'AUTO' : 'MANUAL';
 
     let result;
     let logWarning = '';
     try {
       result = withLock_(function () {
-        // Re-validasi uniqueness di dalam lock (atomik).
-        ArchiveController._validateUniqueMetadata(payload, activity, subActivity, null);
+        const previewItemNumber = metadata.nomor_item_arsip;
+        if (autoItemNumber) {
+          metadata.nomor_item_arsip = SpreadsheetService.getNextItemNumber(activity, subActivity);
+        } else {
+          metadata.nomor_item_arsip = Validator.requireArchiveItemNumber(metadata.nomor_item_arsip);
+          ArchiveController._validateUniqueMetadata({ metadata: metadata }, activity, subActivity, null);
+        }
 
-        // Re-assign nomor item final di dalam lock. Jika autoItemNumber true,
-        // selalu ambil ulang nomor terbaru agar concurrent submit gak bentrok.
-        if (payload.autoItemNumber || !metadata.nomor_item_arsip) {
-          const nextNum = SpreadsheetService.getNextItemNumber(activity, subActivity);
-          const originalNum = metadata.nomor_item_arsip;
-          metadata.nomor_item_arsip = String(nextNum).padStart(2, '0');
-          const newExpectedName = MetadataService.buildFinalFileName(metadata, finalFile.getName());
-          
-          // Jika nomor item bergeser karena antrean, RENAME file di Drive agar sesuai.
-          if (originalNum !== metadata.nomor_item_arsip && finalFile.getName() !== newExpectedName) {
-            try {
-              finalFile.setName(newExpectedName);
-            } catch (renameErr) {
-              console.warn('Gagal merename file yang bergeser antreannya: ' + renameErr.message);
-              // Rename gagal: kembalikan nomor item ke nilai semula supaya kolom
-              // nomor tetap konsisten dengan nomor di nama file. originalNum sudah
-              // lolos cek keunikan di awal lock ini, jadi aman dipakai (B8).
-              metadata.nomor_item_arsip = originalNum;
-            }
+        Object.assign(metadata, buildArchiveLocationMetadata_(activity, subActivity));
+        const expectedFileName = MetadataService.buildFinalFileName(metadata, finalFile.getName());
+
+        // Nomor AUTO adalah preview sampai lock didapat. Jika antrean bergeser,
+        // nama file wajib mengikuti nomor final sebelum spreadsheet ditulis.
+        if (finalFile.getName() !== expectedFileName) {
+          try {
+            finalFile.setName(expectedFileName);
+          } catch (renameErr) {
+            throw new Error('Gagal menyelaraskan nama file dengan Nomor Item Arsip final' +
+              (previewItemNumber ? ' (preview ' + previewItemNumber + ', final ' + metadata.nomor_item_arsip + ')' : '') +
+              ': ' + renameErr.message);
           }
         }
 
@@ -703,16 +714,45 @@ const ArchiveController = {
     const existingData = SpreadsheetService.listExistingArchiveRows(activity, subActivity);
     const errors = [];
 
-    const incomingItem = String(payload.nomor_item_arsip || '').trim();
+    let currentRowNumber = null;
+    let originalItemNumber = null;
+    if (payload.archiveId) {
+      const log = ConfigRepository.getArchiveLog(payload.archiveId);
+      if (log) {
+        const rowHint = log.spreadsheet_row_number ? Number(log.spreadsheet_row_number) : null;
+        if (log.final_file_id || rowHint) {
+          const located = SpreadsheetService.getArchiveRowByFileId(activity, subActivity, log.final_file_id, rowHint);
+          if (located) {
+            currentRowNumber = located._resolved_row_number || rowHint;
+            originalItemNumber = located.nomor_item_arsip || '';
+          }
+        }
+        if (!originalItemNumber && log.metadata_json) {
+          try {
+            const parsed = JSON.parse(log.metadata_json);
+            if (parsed && parsed.metadata && parsed.metadata.nomor_item_arsip) {
+              originalItemNumber = parsed.metadata.nomor_item_arsip;
+            }
+          } catch (e) {}
+        }
+      }
+    }
+
+    const incomingItem = String(payload.nomor_item_arsip || (payload.metadata && payload.metadata.nomor_item_arsip) || '').trim();
     if (incomingItem) {
       const normalizedItem = incomingItem.replace(/^0+/, '').padStart(2, '0');
-      existingData.rows.forEach(function (row) {
-        const existingItem = String(row.metadata.nomor_item_arsip || '').trim();
-        const normalizedExisting = existingItem ? existingItem.replace(/^0+/, '').padStart(2, '0') : '';
-        if (normalizedExisting === normalizedItem) {
-          errors.push({ field: 'nomor_item_arsip', message: 'Nomor Item Arsip "' + incomingItem + '" sudah digunakan.' });
-        }
-      });
+      const normalizedOriginal = originalItemNumber ? String(originalItemNumber).trim().replace(/^0+/, '').padStart(2, '0') : null;
+
+      if (!normalizedOriginal || normalizedItem !== normalizedOriginal) {
+        existingData.rows.forEach(function (row) {
+          if (currentRowNumber && row.rowNumber === currentRowNumber) return;
+          const existingItem = String(row.metadata.nomor_item_arsip || '').trim();
+          const normalizedExisting = existingItem ? existingItem.replace(/^0+/, '').padStart(2, '0') : '';
+          if (normalizedExisting === normalizedItem) {
+            errors.push({ field: 'nomor_item_arsip', message: 'Nomor Item Arsip "' + incomingItem + '" sudah digunakan.' });
+          }
+        });
+      }
     }
 
     return { valid: errors.length === 0, errors: errors };
@@ -738,7 +778,23 @@ const ArchiveController = {
       // nomor baris di log), jadi muat ulang log DI DALAM lock dan pakai nilai segar
       // agar tidak menimpa baris milik arsip lain.
       const freshLog = ConfigRepository.getArchiveLog(payload.archiveId) || log;
-      ArchiveController._validateUniqueMetadata(payload, activity, subActivity, Number(freshLog.spreadsheet_row_number));
+      const rowHint = freshLog.spreadsheet_row_number ? Number(freshLog.spreadsheet_row_number) : null;
+      let existingRowData = {};
+      if (freshLog.final_file_id || rowHint) {
+        existingRowData = SpreadsheetService.getArchiveRowByFileId(activity, subActivity, freshLog.final_file_id, rowHint) || {};
+      }
+      const currentRowNumber = existingRowData._resolved_row_number || rowHint || 0;
+      let originalItemNumber = existingRowData.nomor_item_arsip || '';
+      if (!originalItemNumber && freshLog.metadata_json) {
+        try {
+          const parsed = JSON.parse(freshLog.metadata_json);
+          if (parsed && parsed.metadata && parsed.metadata.nomor_item_arsip) {
+            originalItemNumber = parsed.metadata.nomor_item_arsip;
+          }
+        } catch (e) {}
+      }
+
+      ArchiveController._validateUniqueMetadata(payload, activity, subActivity, currentRowNumber, originalItemNumber);
 
       const metadata = ArchiveController._prepareMetadata(payload, activity, subActivity, freshLog.final_file_name);
       let finalFileDto = null;
@@ -1386,6 +1442,16 @@ function _recordPendingCopy_(fileId) {
   } catch (e) {
     console.warn('_recordPendingCopy_ gagal: ' + e.message);
   }
+}
+
+function _requirePendingCopy_(fileId) {
+  const id = cleanId_(fileId);
+  if (!id) throw accessDeniedError_('FINAL_COPY_ID', 'Salinan final tidak valid.');
+  const marker = PropertiesService.getScriptProperties().getProperty(PENDING_COPY_PREFIX + id);
+  if (!marker) {
+    throw accessDeniedError_('FINAL_COPY_TOKEN', 'Salinan final tidak terdaftar sebagai hasil proses arsip.');
+  }
+  return id;
 }
 
 function _clearPendingCopy_(fileId) {

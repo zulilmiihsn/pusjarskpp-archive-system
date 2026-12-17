@@ -30,6 +30,7 @@ const MetadataService = {
     normalized.satuan = normalized.satuan || 'Lembar';
     normalized.tingkat_perkembangan = normalized.tingkat_perkembangan || 'Asli';
     normalized.jumlah = metadata.jumlah !== undefined ? metadata.jumlah : 1;
+    normalized.jenis_naskah = normalized.jenis_naskah || 'Surat Masuk';
     normalized.klasifikasi_akses = normalized.klasifikasi_akses || 'Terbuka';
     normalized.lokasi_simpan = normalized.lokasi_simpan || this.buildFinalFileName(normalized, sourceName);
     return normalized;

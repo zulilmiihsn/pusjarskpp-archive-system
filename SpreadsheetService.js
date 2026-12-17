@@ -41,7 +41,7 @@ function buildDetailRowValues_(metadata) {
       return sanitizeCellValue_(metadata.satuan || metadata.jumlah_satuan || '');
     }
     if (key === 'no_berkas') {
-      return sanitizeCellValue_(metadata.no_folder || metadata.no_berkas || '');
+      return sanitizeCellValue_(metadata.no_berkas || '');
     }
     if (key === 'tanggal') {
       return sanitizeCellValue_(metadata.tanggal_naskah || metadata.tanggal || '');
@@ -78,11 +78,30 @@ function buildDetailCellData_(fieldName, val, metadata) {
     userEnteredValue = { stringValue: String(val) };
   }
 
+  const textFormat = {
+    fontFamily: 'Bookman Old Style',
+    fontSize: 11
+  };
+
+  if (fieldName === 'lokasi_simpan' && metadata._lokasi_simpan_url) {
+    textFormat.link = { uri: metadata._lokasi_simpan_url };
+  }
+  if (fieldName === 'no_filing_cabinet' && metadata._no_filing_cabinet_url) {
+    textFormat.link = { uri: metadata._no_filing_cabinet_url };
+  }
+  if (fieldName === 'no_laci' && metadata._no_laci_url) {
+    textFormat.link = { uri: metadata._no_laci_url };
+  }
+  if (fieldName === 'no_folder' && metadata._no_folder_url) {
+    textFormat.link = { uri: metadata._no_folder_url };
+  }
+
   const cellData = {
     userEnteredValue: userEnteredValue,
     userEnteredFormat: {
       wrapStrategy: 'WRAP',
       verticalAlignment: 'MIDDLE',
+      textFormat: textFormat,
       borders: {
         top: { style: 'SOLID', width: 1, color: { red: 0, green: 0, blue: 0 } },
         bottom: { style: 'SOLID', width: 1, color: { red: 0, green: 0, blue: 0 } },
@@ -97,19 +116,6 @@ function buildDetailCellData_(fieldName, val, metadata) {
   }
   if (isItem) {
     cellData.userEnteredFormat.numberFormat = { type: 'NUMBER', pattern: '00' };
-  }
-
-  if (fieldName === 'lokasi_simpan' && metadata._lokasi_simpan_url) {
-    cellData.userEnteredFormat.textFormat = { link: { uri: metadata._lokasi_simpan_url } };
-  }
-  if (fieldName === 'no_filing_cabinet' && metadata._no_filing_cabinet_url) {
-    cellData.userEnteredFormat.textFormat = { link: { uri: metadata._no_filing_cabinet_url } };
-  }
-  if (fieldName === 'no_laci' && metadata._no_laci_url) {
-    cellData.userEnteredFormat.textFormat = { link: { uri: metadata._no_laci_url } };
-  }
-  if (fieldName === 'no_folder' && metadata._no_folder_url) {
-    cellData.userEnteredFormat.textFormat = { link: { uri: metadata._no_folder_url } };
   }
 
   return cellData;
@@ -195,11 +201,44 @@ function applyDetailRichTextLinks_(sheet, rowIndex, startCol, metadata) {
     const path = metadata[spec[1]];
     const url = metadata[spec[2]];
     if (idx >= 0 && path && url) {
-      sheet.getRange(rowIndex, startCol + idx).setRichTextValue(
-        SpreadsheetApp.newRichTextValue().setText(path).setLinkUrl(url).build()
-      );
+      let builder = SpreadsheetApp.newRichTextValue()
+        .setText(path)
+        .setLinkUrl(url);
+      if (SpreadsheetApp.newTextStyle) {
+        builder = builder.setTextStyle(
+          SpreadsheetApp.newTextStyle()
+            .setFontFamily('Bookman Old Style')
+            .setFontSize(11)
+            .build()
+        );
+      }
+      sheet.getRange(rowIndex, startCol + idx).setRichTextValue(builder.build());
     }
   });
+}
+
+function collectPersistedArchiveItemNumbers_(sheet) {
+  const data = getDetailDataValues_(sheet);
+  if (!data) return [];
+  const itemCol = data.columnMap.nomor_item_arsip || (DETAIL_FALLBACK_START_COL + DETAIL_ITEM_NUMBER_OFFSET);
+  const pairs = [];
+  data.values.forEach(function (row, index) {
+    const metadata = {};
+    DETAIL_FIELD_ORDER.forEach(function (field, fallbackIndex) {
+      const col = data.columnMap[field] || (DETAIL_FALLBACK_START_COL + fallbackIndex);
+      metadata[field] = row[col - 1];
+    });
+    if (!isPersistedArchiveDetailRow_(metadata)) return;
+    const itemNumber = String(row[itemCol - 1] || '').trim();
+    if (!itemNumber) {
+      throw new Error('Baris arsip ' + (DETAIL_DATA_START_ROW + index) + ' tidak memiliki Nomor Item Arsip.');
+    }
+    pairs.push({
+      rowNumber: DETAIL_DATA_START_ROW + index,
+      nomor_item_arsip: itemNumber
+    });
+  });
+  return pairs;
 }
 
 const SpreadsheetService = {
@@ -207,29 +246,16 @@ const SpreadsheetService = {
     try {
       const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
       const sheet = findExistingDetailSheet_(ss, subActivity);
-      if (!sheet) return '01';
+      if (!sheet) {
+        throw new Error('Sheet detail "' + getMappedDetailSheetName_(subActivity) + '" tidak ditemukan pada spreadsheet kegiatan.');
+      }
 
-      const noteRow = findNoteRow_(sheet) || sheet.getLastRow() + 1;
-      const dataStart = DETAIL_DATA_START_ROW;
-      if (noteRow <= dataStart) return '01';
-      const rowCount = noteRow - dataStart;
-
-      const width = Math.max(sheet.getLastColumn(), DETAIL_FALLBACK_START_COL + DETAIL_FIELD_ORDER.length);
-      const headerColumns = getDetailColumnMap_(sheet, width);
-      const itemCol = headerColumns.nomor_item_arsip || (DETAIL_FALLBACK_START_COL + DETAIL_ITEM_NUMBER_OFFSET);
-
-      const values = sheet.getRange(dataStart, itemCol, rowCount, 1).getDisplayValues();
-      let maxNum = 0;
-      values.forEach(function (row) {
-        const raw = String(row[0] || '').trim();
-        if (raw) {
-          const num = Number(raw);
-          if (!isNaN(num) && num > maxNum) maxNum = num;
-        }
-      });
-      return String(maxNum + 1).padStart(2, '0');
+      const pairs = collectPersistedArchiveItemNumbers_(sheet);
+      return getNextArchiveItemNumberFromValues_(pairs.map(function (pair) {
+        return pair.nomor_item_arsip;
+      }));
     } catch (e) {
-      return '01';
+      throw new Error('Gagal menentukan Nomor Item Arsip berikutnya: ' + (e.message || e));
     }
   },
 
@@ -397,7 +423,7 @@ const SpreadsheetService = {
       ? summarizeDetailSheet_(sheet, subActivity)
       : { count: 0, startDate: null, endDate: null, akses: '' };
 
-    let rekapFC = '', rekapLaci = '', rekapFolder = '', rekapAkses = '';
+    let rekapKode = '', rekapAkses = '';
     let rekapNomorBerkas = '', rekapKurunWaktu = '', rekapJumlah = '', rekapKet = '';
     let rekapSheet, rowIndex, docCols = [];
     try {
@@ -411,9 +437,6 @@ const SpreadsheetService = {
             return { key: c.key, col: findRekapHeaderColumnFromMap_(headerMap, c.match) };
           });
           const kodeCol       = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.kodeKlasifikasi);
-          const fcCol         = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.filingCabinet);
-          const laciCol       = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.noLaci);
-          const folderCol     = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.noFolder);
           const aksesCol      = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.akses);
           const nomorBerkasCol = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.nomorBerkas);
           const kurunWaktuCol = findRekapHeaderColumnFromMap_(headerMap, REKAP_SUMMARY_COLUMNS.kurunWaktu);
@@ -422,16 +445,13 @@ const SpreadsheetService = {
 
           // Batch-read entire rekap row in one call
           const docColNums = docCols.map(function (d) { return d.col; });
-          const allCols = docColNums.concat([kodeCol, fcCol, laciCol, folderCol, aksesCol, nomorBerkasCol, kurunWaktuCol, jumlahCol, ketCol]).filter(Boolean);
+          const allCols = docColNums.concat([kodeCol, aksesCol, nomorBerkasCol, kurunWaktuCol, jumlahCol, ketCol]).filter(Boolean);
           const maxCol = Math.max.apply(null, allCols);
           const rowValues = rekapSheet.getRange(rowIndex, 1, 1, maxCol).getDisplayValues()[0];
           
           const cell = function (col) { return col ? String(rowValues[col - 1] || '').trim() : ''; };
 
           rekapKode        = cell(kodeCol);
-          rekapFC          = cell(fcCol);
-          rekapLaci        = cell(laciCol);
-          rekapFolder      = cell(folderCol);
           rekapAkses       = cell(aksesCol);
           rekapNomorBerkas = cell(nomorBerkasCol);
           rekapKurunWaktu  = cell(kurunWaktuCol);
@@ -445,22 +465,16 @@ const SpreadsheetService = {
 
     const showJsComputed = forceCalculate;
     const nextItemNum = SpreadsheetService.getNextItemNumber(activity, subActivity);
-    const meta = {
+    const location = buildArchiveLocationMetadata_(activity, subActivity);
+    const meta = Object.assign({
       no_berkas: rekapNomorBerkas || resolveSubActivityArchiveNumber_(subActivity, activity),
       kode_klasifikasi: (showJsComputed ? '' : rekapKode) || (subActivity && subActivity.default_kode_klasifikasi) || '',
       kurun_waktu: (showJsComputed ? '' : rekapKurunWaktu) || formatDateRange_(summary.startDate, summary.endDate),
       jumlah: (showJsComputed ? '' : rekapJumlah) || ((summary.sumLembar || 0) + ' lembar'),
-      no_filing_cabinet: (showJsComputed ? '' : rekapFC) || (activity && activity.laci_no ? String(activity.laci_no).padStart(2, '0') + '. Laci ' + activity.activity_name : '') || '',
-      _no_filing_cabinet_path: activity && activity.laci_no ? String(activity.laci_no).padStart(2, '0') + '. Laci ' + activity.activity_name : '',
-      _no_filing_cabinet_url: (activity && activity.laci_folder_id) ? 'https://drive.google.com/drive/folders/' + activity.laci_folder_id : '',
-      no_laci: (showJsComputed ? '' : rekapLaci) || (subActivity && subActivity.sub_activity_name) || '',
-      _no_laci_path: (subActivity && subActivity.sub_activity_name) || '',
-      _no_laci_url: (subActivity && subActivity.folder_id) ? 'https://drive.google.com/drive/folders/' + subActivity.folder_id : '',
-      no_folder: (showJsComputed ? '' : rekapFolder) || (subActivity && subActivity.no_folder) || String(nextItemNum).padStart(2, '0'),
       klasifikasi_akses: (showJsComputed ? '' : rekapAkses) || summary.akses || 'Terbuka',
       ket: rekapKet || '',
       next_item_number: nextItemNum
-    };
+    }, location);
 
     if (rekapSheet && rowIndex) {
       // Batch-read formulas for URL columns in one call
@@ -619,7 +633,9 @@ const SpreadsheetService = {
     sheet.getRange(rowIndex, 2, 1, row.length)
       .setBorder(true, true, true, true, true, true)
       .setWrap(true)
-      .setVerticalAlignment('middle');
+      .setVerticalAlignment('middle')
+      .setFontFamily('Bookman Old Style')
+      .setFontSize(11);
 
     return { sheetName: sheet.getName(), rowNumber: rowIndex };
   },
@@ -645,6 +661,7 @@ const SpreadsheetService = {
       rowIndex,
       resolveSubActivityArchiveNumber_(subActivity, activity)
     );
+    writeDetailArchiveNumber_(detailSheet, archiveNumber);
     summary.nomorBerkas = archiveNumber;
     summary.noFolder = archiveNumber;
 
@@ -1242,7 +1259,7 @@ const SpreadsheetService = {
     } else {
       cell.setValue(sanitizeCellValue_(linkUrl || displayName));
     }
-    cell.setWrap(true).setVerticalAlignment('middle');
+    cell.setWrap(true).setVerticalAlignment('middle').setFontFamily('Bookman Old Style').setFontSize(11);
 
     return {
       spreadsheetId: ss.getId(),

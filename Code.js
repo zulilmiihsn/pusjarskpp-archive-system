@@ -249,6 +249,18 @@ function getTemplatesData(payload) {
   return wrapApi_(() => TemplateController.getTemplatesData(payload || {}));
 }
 
+function getTutorials(payload) {
+  return wrapApi_(() => TutorialController.getTutorials(payload || {}));
+}
+
+function saveTutorial(payload) {
+  return wrapApi_(() => TutorialController.saveTutorial(payload || {}));
+}
+
+function deleteTutorial(payload) {
+  return wrapApi_(() => TutorialController.deleteTutorial(payload || {}));
+}
+
 function initializeWorkspace(payload) {
   return wrapApi_(() => WorkspaceController.initializeWorkspace(payload || {}));
 }

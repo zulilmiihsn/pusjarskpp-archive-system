@@ -136,11 +136,12 @@ const ConfigRepository = {
     const map = {};
     data.forEach(function (r) {
       if (yearCol !== -1 && r[yearCol] && Number(r[yearCol]) !== selectedYear) return;
+      const logEntry = objectFromHeaders_(headers, r);
       const spreadsheetId = ssCol !== -1 ? cleanId_(r[ssCol] || '') : '';
       const rowNumber = rowCol !== -1 ? String(r[rowCol] || '').trim() : '';
-      if (spreadsheetId && rowNumber) map[spreadsheetId + ':' + rowNumber] = true;
+      if (spreadsheetId && rowNumber) map[spreadsheetId + ':' + rowNumber] = logEntry;
       const finalFileId = fileCol !== -1 ? cleanId_(r[fileCol] || '') : '';
-      if (finalFileId) map['file:' + finalFileId] = true;
+      if (finalFileId) map['file:' + finalFileId] = logEntry;
     });
     return map;
   },
@@ -260,6 +261,37 @@ const ConfigRepository = {
       });
       
       sheet.getRange(sheet.getLastRow() + 1, 1, newRows.length, headers.length).setValues(newRows);
+    });
+  },
+
+  updateArchiveLogsBulk: function(items) {
+    if (!items || items.length === 0) return 0;
+    return withLock_(() => {
+      const ss = this.getConfigSpreadsheet();
+      const sheet = ss.getSheetByName(CONFIG_SHEETS.ARCHIVE_LOG);
+      if (!sheet || sheet.getLastRow() < 2) return 0;
+
+      const headers = getHeaders_(sheet);
+      const archiveIdCol = headers.indexOf('archive_id');
+      if (archiveIdCol === -1) return 0;
+      const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+      const updatesById = {};
+      items.forEach(function (item) {
+        if (item && item.archiveId) updatesById[String(item.archiveId)] = item.updates || {};
+      });
+
+      let updated = 0;
+      data.forEach(function (row) {
+        const changes = updatesById[String(row[archiveIdCol] || '')];
+        if (!changes) return;
+        Object.keys(changes).forEach(function (field) {
+          const column = headers.indexOf(field);
+          if (column !== -1 && changes[field] !== undefined) row[column] = changes[field];
+        });
+        updated++;
+      });
+      if (updated) sheet.getRange(2, 1, data.length, headers.length).setValues(data);
+      return updated;
     });
   },
 
@@ -1051,6 +1083,124 @@ const ConfigRepository = {
     if (rows.length) {
       sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, this.DOCUMENT_TYPE_HEADERS.length).setValues(rows);
     }
+  },
+
+  getTutorials: function (includeInactive) {
+    const ss = this.getConfigSpreadsheet();
+    const sheet = getOrCreateSheet_(ss, CONFIG_SHEETS.TUTORIALS);
+    ensureHeaders_(sheet, TUTORIAL_HEADERS);
+    return readSheetObjects_(ss, CONFIG_SHEETS.TUTORIALS)
+      .filter(function (row) {
+        return includeInactive ? true : isTrue_(row.is_active);
+      })
+      .map(function (row) {
+        const embedInfo = parseVideoEmbedInfo_(row.video_url);
+        return {
+          tutorial_id: String(row.tutorial_id || ''),
+          title: String(row.title || ''),
+          description: String(row.description || ''),
+          category: String(row.category || 'Umum'),
+          video_url: String(row.video_url || ''),
+          embed_type: embedInfo.embedType || String(row.embed_type || 'direct'),
+          embed_url: embedInfo.embedUrl || String(row.video_url || ''),
+          thumbnail_url: embedInfo.thumbnailUrl || '',
+          duration: String(row.duration || ''),
+          sort_order: Number(row.sort_order || 0),
+          is_active: isTrue_(row.is_active),
+          created_at: String(row.created_at || ''),
+          updated_at: String(row.updated_at || '')
+        };
+      })
+      .sort(function (a, b) {
+        return (a.sort_order - b.sort_order) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
+      });
+  },
+
+  saveTutorial: function (payload) {
+    return withLock_(() => {
+      const ss = this.getConfigSpreadsheet();
+      const sheet = getOrCreateSheet_(ss, CONFIG_SHEETS.TUTORIALS);
+      ensureHeaders_(sheet, TUTORIAL_HEADERS);
+      const nowIso = new Date().toISOString();
+      const embedInfo = parseVideoEmbedInfo_(payload.videoUrl);
+
+      if (payload.tutorialId) {
+        const rowIndex = findConfigRow_(sheet, { tutorial_id: payload.tutorialId });
+        if (rowIndex) {
+          const updates = {
+            title: String(payload.title || '').trim(),
+            description: String(payload.description || '').trim(),
+            category: String(payload.category || 'Umum').trim(),
+            video_url: String(payload.videoUrl || '').trim(),
+            embed_type: embedInfo.embedType,
+            duration: String(payload.duration || '').trim(),
+            sort_order: payload.sortOrder !== undefined ? Number(payload.sortOrder) : 0,
+            is_active: payload.isActive !== undefined ? (isTrue_(payload.isActive) ? 'TRUE' : 'FALSE') : 'TRUE',
+            updated_at: nowIso
+          };
+          updateConfigRow_(sheet, rowIndex, updates);
+          return Object.assign({ tutorial_id: payload.tutorialId }, updates, {
+            embed_url: embedInfo.embedUrl,
+            thumbnail_url: embedInfo.thumbnailUrl
+          });
+        }
+      }
+
+      const allRows = readSheetObjects_(ss, CONFIG_SHEETS.TUTORIALS);
+      const sortOrder = payload.sortOrder !== undefined ? Number(payload.sortOrder) : (allRows.length + 1);
+      const tutorialId = payload.tutorialId || Utilities.getUuid();
+      const title = String(payload.title || '').trim();
+      const description = String(payload.description || '').trim();
+      const category = String(payload.category || 'Umum').trim();
+      const videoUrl = String(payload.videoUrl || '').trim();
+      const duration = String(payload.duration || '').trim();
+      const isActive = payload.isActive !== undefined ? (isTrue_(payload.isActive) ? 'TRUE' : 'FALSE') : 'TRUE';
+
+      sheet.appendRow([
+        tutorialId,
+        title,
+        description,
+        category,
+        videoUrl,
+        embedInfo.embedType,
+        duration,
+        sortOrder,
+        isActive,
+        nowIso,
+        nowIso
+      ]);
+
+      return {
+        tutorial_id: tutorialId,
+        title: title,
+        description: description,
+        category: category,
+        video_url: videoUrl,
+        embed_type: embedInfo.embedType,
+        embed_url: embedInfo.embedUrl,
+        thumbnail_url: embedInfo.thumbnailUrl,
+        duration: duration,
+        sort_order: sortOrder,
+        is_active: isActive === 'TRUE',
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+    });
+  },
+
+  deleteTutorial: function (tutorialId) {
+    return withLock_(() => {
+      const ss = this.getConfigSpreadsheet();
+      const sheet = ss.getSheetByName(CONFIG_SHEETS.TUTORIALS);
+      if (!sheet) return false;
+      const rowIndex = findConfigRow_(sheet, { tutorial_id: tutorialId });
+      if (!rowIndex) return false;
+      updateConfigRow_(sheet, rowIndex, {
+        is_active: 'FALSE',
+        updated_at: new Date().toISOString()
+      });
+      return true;
+    });
   }
 };
 
@@ -1075,10 +1225,10 @@ function ensureSchemaMigrations_() {
     ]);
     ensureHeaders_(getOrCreateSheet_(ss, CONFIG_SHEETS.TEMPLATE_CATEGORY_MAP), ['file_id', 'category_id']);
     ensureHeaders_(getOrCreateSheet_(ss, CONFIG_SHEETS.DOCUMENT_TYPES), ConfigRepository.DOCUMENT_TYPE_HEADERS);
+    ensureHeaders_(getOrCreateSheet_(ss, CONFIG_SHEETS.TUTORIALS), TUTORIAL_HEADERS);
     props.setProperty(PROP_KEYS.SCHEMA_VERSION, String(CURRENT_SCHEMA_VERSION));
     CacheHelper.invalidateAll();
     console.info('SCHEMA_MIGRATION completed: v' + CURRENT_SCHEMA_VERSION);
     return { migrated: true, version: CURRENT_SCHEMA_VERSION };
   });
 }
-

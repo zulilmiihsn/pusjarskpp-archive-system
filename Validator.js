@@ -39,6 +39,10 @@ const Validator = {
     return year;
   },
 
+  requireArchiveItemNumber: function (value) {
+    return normalizeArchiveItemNumber_(value);
+  },
+
   requireMetadata: function (metadata, fields) {
     if (!metadata || typeof metadata !== 'object') {
       throw new Error('Metadata tidak valid.');

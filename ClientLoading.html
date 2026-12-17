@@ -42,6 +42,13 @@
       }
     }
 
+    if (viewName === 'tutorials') {
+      if (typeof renderTutorials === 'function') {
+        renderTutorials(true); // Silent update, tidak merusak modal yang terbuka
+        return;
+      }
+    }
+
     if (viewName === 'process' || viewName === 'document_process') {
       // Form sedang aktif, jangan render ulang agar input & scroll tidak terganggu
       return;

@@ -46,7 +46,7 @@ function wsBuildMetadataRows_(year) {
     ['no_berkas', 'No Berkas', true, '', 'number'],
     ['nomor_item_arsip', 'Nomor Item Arsip', true, '', 'text'],
     ['nomor_surat', 'Nomor Surat', true, '', 'text'],
-    ['jenis_naskah', 'Jenis Naskah', false, 'Naskah Masuk', 'select'],
+    ['jenis_naskah', 'Jenis Naskah', false, 'Surat Masuk', 'select'],
     ['kode_klasifikasi', 'Kode Klasifikasi', false, '', 'text'],
     ['uraian_informasi_item', 'Uraian Informasi Item', true, '', 'textarea'],
     ['tanggal', 'Tanggal', false, '', 'date'],

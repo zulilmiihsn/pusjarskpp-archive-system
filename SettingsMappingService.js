@@ -76,6 +76,21 @@ const SettingsMappingImpl_ = {
     const previous = ConfigService.findSubActivity(config, payload.activityId, payload.subActivityId);
     if (!previous) throw new Error('Sub-kegiatan tidak ditemukan.');
 
+    const projected = Object.assign({}, previous, {
+      folder_id: payload.folderId,
+      target_sheet_name: payload.targetSheetName === undefined ? previous.target_sheet_name : payload.targetSheetName,
+      sub_activity_name: payload.subActivityName === undefined ? previous.sub_activity_name : payload.subActivityName,
+      spreadsheet_file_id: payload.spreadsheetFileId === undefined
+        ? previous.spreadsheet_file_id
+        : payload.spreadsheetFileId
+    });
+    const projectedConfig = Object.assign({}, config, {
+      subActivities: config.subActivities.map(function (sub) {
+        return sub === previous ? projected : sub;
+      })
+    });
+    assertArchiveContextMappingInvariant_(projectedConfig, year, activity, projected);
+
     if (payload.targetSheetName && payload.targetSheetName !== previous.target_sheet_name) {
       SpreadsheetService.renameSubActivitySheet(activity, previous.target_sheet_name, payload.targetSheetName, previous);
     }
@@ -117,12 +132,39 @@ const SettingsMappingImpl_ = {
 
     return withLock_(() => {
       const config = CacheHelper.getConfig(year);
+      const projectedSubs = config.subActivities.map(function (sub) {
+        return Object.assign({}, sub);
+      });
+
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const activity = ConfigService.findActivity(config, item.activityId);
-        if (!activity) continue;
+        if (!activity) throw new Error('Kegiatan tidak ditemukan: ' + String(item.activityId || ''));
+        const projected = projectedSubs.find(function (sub) {
+          return sub.activity_id === item.activityId && sub.sub_activity_id === item.subActivityId;
+        });
+        if (!projected) throw new Error('Sub-kegiatan tidak ditemukan: ' + String(item.subActivityId || ''));
+
+        if (item.folderId !== undefined) projected.folder_id = item.folderId;
+        if (item.targetSheetName !== undefined) projected.target_sheet_name = item.targetSheetName;
+        if (item.subActivityName !== undefined) projected.sub_activity_name = item.subActivityName;
+        if (item.spreadsheetFileId !== undefined) projected.spreadsheet_file_id = item.spreadsheetFileId;
+      }
+
+      const projectedConfig = Object.assign({}, config, { subActivities: projectedSubs });
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const activity = ConfigService.findActivity(config, item.activityId);
+        const projected = projectedSubs.find(function (sub) {
+          return sub.activity_id === item.activityId && sub.sub_activity_id === item.subActivityId;
+        });
+        assertArchiveContextMappingInvariant_(projectedConfig, year, activity, projected);
+      }
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const activity = ConfigService.findActivity(config, item.activityId);
         const previous = ConfigService.findSubActivity(config, item.activityId, item.subActivityId);
-        if (!previous) continue;
 
         if (item.targetSheetName && previous.target_sheet_name && item.targetSheetName !== previous.target_sheet_name) {
           SpreadsheetService.renameSubActivitySheet(activity, previous.target_sheet_name, item.targetSheetName, previous);

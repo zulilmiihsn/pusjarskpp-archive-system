@@ -369,12 +369,12 @@
     if (archiveFolderObserver) { archiveFolderObserver.disconnect(); archiveFolderObserver = null; }
     const sentinel = document.querySelector('[data-archive-folder-sentinel]');
     if (!sentinel) return;
-    const root = document.getElementById('content');
+    const scrollContainer = document.getElementById('archive-surat-list') || document.getElementById('content');
     archiveFolderObserver = new IntersectionObserver(function (entries) {
       if (entries.some(function (e) { return e.isIntersecting; })) {
         loadMoreArchiveFolderContent(context);
       }
-    }, { root: root, rootMargin: '300px' });
+    }, { root: scrollContainer, rootMargin: '150px' });
     archiveFolderObserver.observe(sentinel);
   }
 
@@ -403,10 +403,10 @@
       // Error: ganti loader dengan tombol retry manual agar tidak loop terus.
       const sentinel = document.querySelector('[data-archive-folder-sentinel]');
       if (sentinel) {
-        sentinel.innerHTML = '<div class="button-row justify-center mt-12"><button class="btn" data-archive-folder-retry>Coba muat lagi</button></div>';
+        sentinel.innerHTML = '<div class="archive-retry-inline"><button class="btn btn-sm btn-ghost" data-archive-folder-retry>Muat ulang halaman berikutnya</button></div>';
         const retry = sentinel.querySelector('[data-archive-folder-retry]');
         if (retry) retry.addEventListener('click', function () {
-          sentinel.innerHTML = loadingHtml('Memuat lebih banyak...');
+          sentinel.innerHTML = archiveSentinelHtml(true);
           loadMoreArchiveFolderContent(context);
         });
       }
@@ -472,9 +472,24 @@
     `;
   }
 
-  function archiveSuratBodyHtml(surat) {
+  function archiveSentinelHtml(hasMore) {
+    if (!hasMore) return '';
+    return `
+      <div class="archive-loading-inline" data-archive-folder-sentinel>
+        <div class="archive-list-row archive-list-row-skeleton">
+          <span class="archive-row-icon"></span>
+          <div class="archive-row-text">
+            <div class="archive-skeleton-line title"></div>
+            <div class="archive-skeleton-line subtitle"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveSuratBodyHtml(surat, hasMore) {
     if (surat.length > 0) {
-      return `<div class="archive-file-list archive-file-list-scrollable" id="archive-surat-list">${surat.map(file => archiveFileRow(file)).join('')}</div>`;
+      return `<div class="archive-file-list archive-file-list-scrollable" id="archive-surat-list">${surat.map(file => archiveFileRow(file)).join('')}${archiveSentinelHtml(hasMore)}</div>`;
     }
     return `
       <div class="archive-empty-block">
@@ -492,15 +507,6 @@
       <div class="archive-empty-block">
         <strong>Belum ada dokumen.</strong>
         <span>Klik <strong>Tambah Dokumen</strong> di atas untuk menautkan dokumen Drive ke folder ini.</span>
-      </div>
-    `;
-  }
-
-  function archiveSentinelHtml(hasMore) {
-    if (!hasMore) return '';
-    return `
-      <div class="archive-folder-sentinel" data-archive-folder-sentinel style="padding:16px 0;">
-        ${loadingHtml('Memuat lebih banyak...')}
       </div>
     `;
   }
@@ -524,7 +530,7 @@
                 <h2 class="section-title">Item <span class="muted" id="archive-surat-count" style="font-size:0.85em;font-weight:400;">(${surat.length}${suffix})</span></h2>
             </div>
           </div>
-          <div id="archive-surat-body">${archiveSuratBodyHtml(surat)}</div>
+          <div id="archive-surat-body">${archiveSuratBodyHtml(surat, hasMore)}</div>
         </div>
 
         <div class="archive-folder-resizer" id="archive-resizer" title="Geser untuk mengatur lebar"></div>
@@ -538,8 +544,6 @@
           <div id="archive-dokumen-body">${archiveDokumenBodyHtml(dokumen)}</div>
         </div>
       </div>
-
-      ${archiveSentinelHtml(hasMore)}
     `;
   }
 
@@ -570,10 +574,10 @@
       const existingList = document.getElementById('archive-surat-list');
       if (existingList && surat.length > 0) {
         const prevScroll = existingList.scrollTop;
-        existingList.innerHTML = surat.map(file => archiveFileRow(file)).join('');
+        existingList.innerHTML = surat.map(file => archiveFileRow(file)).join('') + archiveSentinelHtml(hasMore);
         existingList.scrollTop = prevScroll; // jaga posisi scroll daftar surat
       } else {
-        suratBody.innerHTML = archiveSuratBodyHtml(surat);
+        suratBody.innerHTML = archiveSuratBodyHtml(surat, hasMore);
       }
     }
 
@@ -581,10 +585,6 @@
     if (dokumenCount) dokumenCount.textContent = `(${dokumen.length}${suffix})`;
     const dokumenBody = document.getElementById('archive-dokumen-body');
     if (dokumenBody) dokumenBody.innerHTML = archiveDokumenBodyHtml(dokumen);
-
-    const oldSentinel = container.querySelector('[data-archive-folder-sentinel]');
-    if (oldSentinel) oldSentinel.remove();
-    if (hasMore) container.insertAdjacentHTML('beforeend', archiveSentinelHtml(true));
 
     bindArchiveFolderContent(result, context);
     return true;
@@ -931,6 +931,9 @@
             return;
           }
           const draftObj = await api('getArchiveMetadata', { archiveId: log.archive_id, year: state.bootstrap.settings.currentYear });
+          draftObj.folderBreadcrumb = buildArchiveBreadcrumb(context);
+          draftObj.targetFolderName = context.folderName || (context.subActivity ? context.subActivity.sub_activity_name : '');
+          draftObj.targetFolderId = context.folderId;
           state.draft = draftObj;
           state.editMode = true;
           state.editReturnFolder = {
@@ -1011,7 +1014,7 @@
           fileId: button.dataset.fileId,
           activityId: context.activity ? context.activity.activity_id : '',
           subActivityId: context.subActivity ? context.subActivity.sub_activity_id : '',
-          year: state.bootstrap.settings.currentYear
+          year: (state && state.selectedYear) || (state && state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || ''
         }, context, 'Dokumen dan baris spreadsheet berhasil dihapus.', 'Menghapus dokumen "' + button.dataset.fileName + '"...');
         
         if (!result && row) row.style.display = ''; // restore on fail

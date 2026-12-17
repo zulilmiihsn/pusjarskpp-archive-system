@@ -127,10 +127,10 @@ global.UrlFetchApp = {
 function loadGasScripts() {
   const root = path.resolve(__dirname, '..');
   const files = [
-    'ConfigConstants.js', 'ConfigHelpers.js', 'PureFunctions.js', 'ParseEngine.js', 'SecurityHelpers.js', 'ConfigRepository.js',
+    'ConfigConstants.js', 'ConfigHelpers.js', 'PureFunctions.js', 'Validator.js', 'ParseEngine.js', 'MetadataService.js', 'SecurityHelpers.js', 'ConfigRepository.js',
     'ConfigService.js', 'CacheHelper.js', 'DriveService.js', 'SheetHelpers.js', 'SpreadsheetService.js', 
-    'WorkspaceSetupDriveHelpers.js', 'WorkspaceSetup.js', 'AuthService.js', 'SystemLogger.js', 'VersionService.js', 'AccountController.js', 'SettingsController.js',
-    'WorkspaceController.js', 'TemplateController.js', 'SubActivityController.js', 'ArchiveController.js',
+    'WorkspaceSetupDriveHelpers.js', 'WorkspaceSetup.js', 'WorkspaceSetupFileSync.js', 'AuthService.js', 'SystemLogger.js', 'VersionService.js', 'AccountController.js', 'SettingsController.js',
+    'WorkspaceController.js', 'TemplateController.js', 'TutorialController.js', 'SubActivityController.js', 'ArchiveController.js',
     'DriveController.js', 'Code.js'
   ];
   let fullCode = '';

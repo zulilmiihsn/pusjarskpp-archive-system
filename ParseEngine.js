@@ -712,30 +712,14 @@ const ParseEngine = (function () {
 
     // Pass 2.6: Deteksi arah surat (masuk/keluar) dari KOP header
     const headerTextForDir = structure.header.lines.join('\n');
-    let direction = detectDirection_(headerTextForDir, text);
+    const direction = detectDirection_(headerTextForDir, text);
 
     // Pass 3: Classify document type
     const docType = classifyDocumentType_(topText, fileName);
 
     // Pass 4: Extract all fields with scoring
     const nomorSurat = extractNomorSuratScored_(optimizedText, structure, fileName);
-    let kodeKlasifikasi = extractKodeKlasifikasiScored_(optimizedText, structure);
-
-    // Pass 4b: Untuk surat KELUAR, kode klasifikasi tertanam di dalam Nomor Surat
-    // sebagai segmen yang diawali "PDP" (kode klasifikasi khusus surat keluar kantor
-    // ini). Contoh: 273/P.3/PDP.07.1
-    //   -> Nomor Surat tetap FULL (273/P.3/PDP.07.1)
-    //   -> Kode Klasifikasi disalin cukup segmen PDP-nya (PDP.07.1)
-    // Nomor Surat TIDAK dipotong. Keberadaan segmen PDP itu sendiri = penanda pasti
-    // surat keluar (surat masuk dari kantor lain tak akan memakai kode PDP), jadi
-    // arah surat dipaksa 'keluar' agar kolom kode klasifikasi ikut terisi.
-    if (nomorSurat && nomorSurat.value) {
-      const pdpMatch = nomorSurat.value.match(/\b(PDP\.\d{1,3}(?:\.\d{1,3})*)\b/i);
-      if (pdpMatch) {
-        kodeKlasifikasi = { value: pdpMatch[1].toUpperCase(), score: 0.98, confidence: 'high', source: 'pdp_from_nomor', candidateCount: 1 };
-        direction = 'keluar';
-      }
-    }
+    const kodeKlasifikasi = extractKodeKlasifikasiScored_(optimizedText, structure);
 
     const tanggal = extractTanggalScored_(optimizedText, structure);
     const uraian = extractUraianScored_(topText, structure, fileName, context.activity, context.subActivity);
@@ -760,13 +744,10 @@ const ParseEngine = (function () {
     // Kode klasifikasi diisi baik untuk surat KELUAR maupun surat MASUK.
     if (kodeKlasifikasi) fields.kode_klasifikasi = kodeKlasifikasi;
     if (tanggal) fields.tanggal = tanggal;
-    if (docType) {
-      fields.jenis_naskah = { value: docType, confidence: 0.9 };
-    } else if (direction === 'masuk') {
-      fields.jenis_naskah = { value: 'Naskah Masuk', confidence: 0.8 };
-    } else if (direction === 'keluar') {
-      fields.jenis_naskah = { value: 'Surat Keluar', confidence: 0.8 };
-    }
+    fields.jenis_naskah = {
+      value: direction === 'keluar' ? 'Surat Keluar' : 'Surat Masuk',
+      confidence: 0.9
+    };
     let uraianFallback = String(fileName || '')
       .replace(/\.[a-z0-9]+$/i, '')
       .replace(/[_-]+/g, ' ')

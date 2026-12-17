@@ -309,30 +309,31 @@
       + '</div></div>';
   }
 
-  function getFilePreviewHtml_(f) {
-    if (!f || !f.name) return getDropzoneUploadHtml_();
-    var showAutoParseBtn = f.id && !state.editMode && !_parseDone;
-    var autoParseBtnHtml = '';
-    if (showAutoParseBtn) {
+  function getAutoParseBtnHtml_(f) {
+    if (!f || !f.id) return '';
+    if (!_parseDone) {
       if (typeof _isParsing !== 'undefined' && _isParsing) {
-        autoParseBtnHtml = '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;" disabled>'
+        return '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;" disabled>'
           + '<span class="modern-spinner" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:4px;"><span class="modern-spinner-ring"></span></span> Menganalisis...</button>';
-      } else {
-        autoParseBtnHtml = '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;">'
-          + AUTO_PARSE_BTN_INNER_HTML + '</button>';
       }
-    } else if (_parseDone && _parseResults === null) {
-      autoParseBtnHtml = '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.5;cursor:default;">'
+      return '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;">'
+        + AUTO_PARSE_BTN_INNER_HTML + '</button>';
+    }
+    if (_parseResults === null) {
+      return '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.5;cursor:default;">'
         + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
         + '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>'
         + '</svg>Tak ada data ditemukan</span>';
-    } else if (_parseDone && _parseResults) {
-      var filledCount = _parseResults._filledCount || 0;
-      autoParseBtnHtml = '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.7;cursor:default;border-color:#22c55e;color:#22c55e;">'
-        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
-        + '<polyline points="20 6 9 17 4 12"/>'
-        + '</svg>' + filledCount + ' kolom terisi</span>';
     }
+    var filledCount = _parseResults._filledCount || 0;
+    return '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.7;cursor:default;border-color:#22c55e;color:#22c55e;">'
+      + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
+      + '<polyline points="20 6 9 17 4 12"/>'
+      + '</svg>' + filledCount + ' kolom terisi</span>';
+  }
+
+  function getFilePreviewHtml_(f) {
+    if (!f || !f.name) return getDropzoneUploadHtml_();
     return '<div class="file-preview-wrap">'
       + getFilePreviewBody_(f)
       + '<div class="file-preview-actions">'
@@ -341,7 +342,7 @@
       + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:3px;">'
       + '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
       + '</svg>Hapus</button>'
-      + autoParseBtnHtml
+      + getAutoParseBtnHtml_(f)
       + '</div>'
       + '</div>';
   }
@@ -358,6 +359,7 @@
         + '<polyline points="15 3 21 3 21 9"/>'
         + '<line x1="10" y1="14" x2="21" y2="3"/>'
         + '</svg>Buka Dokumen</a>' : '')
+      + getAutoParseBtnHtml_(f)
       + '</div></div>';
   }
 
@@ -474,12 +476,10 @@
           _parseDone = true;
           var fields = result.fields || {};
           var filledCount = autoFillParseFields_(fields);
-          filledCount += applyDirectionRules_(result.documentDirection, fields);
           if (filledCount > 0) {
             result._filledCount = filledCount;
             _parseResults = result;
-            var arahLabel = result.documentDirection === 'keluar' ? ' (terdeteksi surat keluar)' : ' (terdeteksi surat masuk)';
-            showToast(filledCount + ' kolom terisi otomatis' + arahLabel + '.');
+            showToast(filledCount + ' kolom terisi otomatis.');
           } else {
             _parseResults = null;
           }
@@ -519,8 +519,35 @@
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (key === 'jenis_naskah' && typeof syncJenisNaskahPills_ === 'function') {
+      syncJenisNaskahPills_(value);
+    }
     if (highlight) input.classList.add('auto-parse-filled'); else input.classList.remove('auto-parse-filled');
   }
+
+  window.selectJenisNaskah_ = function (val) {
+    var input = document.getElementById('meta-jenis_naskah');
+    if (input) {
+      input.value = val;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (window.state && window.state.draft && window.state.draft.metadata) {
+      window.state.draft.metadata.jenis_naskah = val;
+    }
+    syncJenisNaskahPills_(val);
+  };
+
+  window.syncJenisNaskahPills_ = function (val) {
+    var pills = document.querySelectorAll('.naskah-pill');
+    pills.forEach(function (pill) {
+      if (pill.getAttribute('data-val') === val) {
+        pill.classList.add('active');
+      } else {
+        pill.classList.remove('active');
+      }
+    });
+  };
 
   function autoFillParseFields_(fields) {
     var filledCount = 0;
@@ -533,7 +560,7 @@
       var isDefaultTanggal = (target.key === 'tanggal' && target.input.value === today);
       var isDefaultJumlah = (target.key === 'jumlah' && target.input.value === '1');
       var isDefaultTingkat = (target.key === 'tingkat_perkembangan' && target.input.value === 'Asli');
-      if (target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat) return;
+      if (!state.editMode && target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat) return;
       setFieldValue_(target.input, target.key, f.value, true);
       filledCount++;
     });
@@ -541,39 +568,10 @@
     return filledCount;
   }
 
-  // Surat MASUK: kode klasifikasi kosong. Surat KELUAR: Fallback ke inheritance jika parser gagal.
-  function applyDirectionRules_(direction, fields) {
-    var target = findFormInput_('kode_klasifikasi');
-    if (!target) return 0;
-    var extraFilled = 0;
-
-    if (direction === 'keluar') {
-      // Jika surat keluar tapi bot gagal menemukan kodenya
-      if (!fields || !fields.kode_klasifikasi || !fields.kode_klasifikasi.value) {
-        // Fallback ke inheritance (default_value dari pengaturan sub kegiatan)
-        // Hanya isi jika user belum ngetik manual
-        if (!target.input.value || target.input.classList.contains('auto-parse-filled')) {
-          var kodeFieldConfig = (state.draft && state.draft.fields) ? state.draft.fields.find(function(f) { return f.field_name === 'kode_klasifikasi'; }) : null;
-          var defaultValue = kodeFieldConfig ? kodeFieldConfig.default_value : '';
-          if (defaultValue) {
-            setFieldValue_(target.input, target.key, defaultValue, true);
-            extraFilled++;
-          }
-        }
-      }
-    } else {
-      // Surat MASUK: pastikan field kosong bila sebelumnya diisi otomatis bot
-      if (target.input.value && target.input.classList.contains('auto-parse-filled')) {
-        setFieldValue_(target.input, target.key, '', false);
-      }
-    }
-    return extraFilled;
-  }
-
   function refreshFilePreview_() {
     var container = document.getElementById('dropzone-content');
     if (container && state.draft && state.draft.sourceFile) {
-      container.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+      container.innerHTML = state.editMode ? getEditPreviewHtml_(state.draft.sourceFile) : getFilePreviewHtml_(state.draft.sourceFile);
       bindPreviewActions_();
     }
   }
@@ -607,6 +605,8 @@
     } else if (state.draft && Array.isArray(state.draft.fields)) {
       const actId = state.draft.activity ? state.draft.activity.activity_id : '';
       state.draft.fields = ensureProcessRequiredFields_(state.draft.fields, actId);
+      if (!state.draft.metadata) state.draft.metadata = {};
+      state.draft.metadata.lokasi_simpan = getCategoryLocation(state.draft);
     }
 
     if (!state.draft) {
@@ -629,15 +629,17 @@
 
       fields.forEach(f => {
         let val = f.default_value || '';
-        if (f.field_name === 'no_filing_cabinet') val = (activity ? activity.laci_folder_id : '') || '';
+        if (f.field_name === 'no_filing_cabinet') val = typeof formatFilingCabinetLabel_ === 'function' ? formatFilingCabinetLabel_(activity) : (activity && activity.laci_no ? activity.laci_no + '. Laci ' + activity.activity_name : '');
         if (f.field_name === 'no_laci') val = '';
         if (f.field_name === 'no_folder') val = '';
         if (f.field_name === 'kode_klasifikasi') val = (sub ? sub.default_kode_klasifikasi : '') || (typeof getDefaultKodeKlasifikasiForActivity_ === 'function' ? getDefaultKodeKlasifikasiForActivity_(activity && activity.activity_id, sub && sub.sub_activity_name) : '');
         if (f.field_name === 'no_berkas') val = (sub ? sub.sort_order : '') || '';
         if (f.field_name === 'nomor_item_arsip') val = '01';
+        if (f.field_name === 'jenis_naskah') val = f.default_value || 'Surat Masuk';
         if (f.field_name === 'klasifikasi_akses') val = 'Terbuka';
         metadata[f.field_name] = val;
       });
+      metadata._nomor_item_arsip_mode = 'AUTO';
 
       const breadcrumb = state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
         ? state.preselectedFolderBreadcrumb
@@ -649,7 +651,10 @@
         subActivity: sub || null,
         sourceFile: state.selectedFile || { id: '', name: '', url: '' },
         fields,
-        metadata,
+        metadata: {
+          ...metadata,
+          _nomor_item_arsip_mode: 'AUTO'
+        },
         targetFolderId: state.preselectedTargetFolderId || (sub ? sub.folder_id : ''),
         targetFolderName: state.preselectedTargetFolderName || (sub ? sub.sub_activity_name : ''),
         folderBreadcrumb: breadcrumb,
@@ -733,7 +738,7 @@
                   ${hasFile ? getFilePreviewHtml_(srcFile) : getDropzoneUploadHtml_()}
                 </div>
               </div>
-              ` : (hasFile ? '<div class="dropzone has-file" style="cursor:default;">' + getEditPreviewHtml_(srcFile) + '</div>' : '')}
+              ` : (hasFile ? '<div class="dropzone has-file" style="cursor:default;"><div id="dropzone-content" class="file-preview-wrap">' + getEditPreviewHtml_(srcFile) + '</div></div>' : '')}
 
             <div class="process-controls-stack">
 
@@ -760,7 +765,7 @@
             input_type: 'text',
             is_visible_in_form: 'TRUE'
           };
-          var lv = state.draft.metadata.lokasi_simpan || '';
+          var lv = getCategoryLocation(state.draft) || state.draft.metadata.lokasi_simpan || '';
           return '<div class="form-grid metadata-grid" style="margin-bottom:24px;">' + metadataField(lf, lv, hints) + '</div>';
         })() : ''}
 
@@ -1001,6 +1006,7 @@
         if (key === 'no_berkas') val = sub.sort_order || '';
         if (key === 'kode_klasifikasi') val = (sub ? sub.default_kode_klasifikasi : '') || (typeof getDefaultKodeKlasifikasiForActivity_ === 'function' ? getDefaultKodeKlasifikasiForActivity_(activity && activity.activity_id, sub && sub.sub_activity_name) : '');
         if (key === 'nomor_item_arsip') val = '01';
+        if (key === 'jenis_naskah') val = 'Surat Masuk';
         if (key === 'klasifikasi_akses') val = 'Terbuka';
         newMetadata[key] = val;
       }
@@ -1105,8 +1111,14 @@
   async function applyArchiveMetadataDefaults_() {
     if (!state.draft || !state.draft.activity || !state.draft.subActivity || state.editMode) return;
     const requestId = ++_metadataDefaultsRequestId;
-    const activityId = state.draft.activity.activity_id;
-    const subActivityId = state.draft.subActivity.sub_activity_id;
+    const activity = state.draft.activity;
+    const subActivity = state.draft.subActivity;
+    const activityId = activity.activity_id;
+    const subActivityId = subActivity.sub_activity_id;
+    const year = state.draft.year || (state.bootstrap.settings && state.bootstrap.settings.currentYear) || '';
+    const requestContextKey = typeof buildArchiveContextKey_ === 'function'
+      ? buildArchiveContextKey_(year, activity, subActivity)
+      : '';
     
     const numInput = document.querySelector(`[data-field="nomor_item_arsip"]`);
     const numSpinner = document.getElementById('spinner-nomor_item_arsip');
@@ -1118,11 +1130,12 @@
 
     try {
       const result = await api('getArchiveMetadataDefaults', {
-        year: state.draft.year || (state.bootstrap.settings && state.bootstrap.settings.currentYear) || '',
+        year,
         activityId,
         subActivityId
       });
       if (requestId !== _metadataDefaultsRequestId) return;
+      if (result && result.archiveContextKey && requestContextKey && result.archiveContextKey !== requestContextKey) return;
       if (!state.draft || !state.draft.activity || !state.draft.subActivity) return;
       if (state.draft.activity.activity_id !== activityId || state.draft.subActivity.sub_activity_id !== subActivityId) return;
 
@@ -1146,16 +1159,11 @@
         const nextNum = defaults.next_item_number.toString().padStart(2, '0');
         if (state.draft.metadata.nomor_item_arsip !== nextNum) {
           state.draft.metadata.nomor_item_arsip = nextNum;
+          state.draft.metadata._nomor_item_arsip_mode = 'AUTO';
           changed = true;
           const numInput = document.querySelector(`[data-field="nomor_item_arsip"]`);
           if (numInput && document.activeElement !== numInput) {
             numInput.value = nextNum;
-          }
-          
-          const folderInput = document.querySelector(`[data-field="no_folder"]`);
-          if (folderInput && folderInput.hasAttribute('readonly')) {
-            state.draft.metadata.no_folder = nextNum;
-            folderInput.value = nextNum;
           }
         }
       }
@@ -1192,7 +1200,7 @@
     const metadata = draft.metadata;
     const fields = orderMetadataFields_(draft.fields || []).filter(f => f.field_name !== 'ket' && f.field_name !== 'no_berkas');
 
-    const section2 = ['nomor_item_arsip', 'nomor_surat', 'jenis_naskah', 'kode_klasifikasi', 'perihal', 'kepada', 'dari', 'uraian_informasi_item', 'tanggal'];
+    const section2 = ['nomor_item_arsip', 'nomor_surat', 'kode_klasifikasi', 'tanggal', 'uraian_informasi_item', 'kepada', 'dari'];
     const section3 = ['tingkat_perkembangan', 'jumlah', 'satuan', 'no_filing_cabinet', 'no_laci', 'no_folder', 'klasifikasi_akses'];
 
     const section2Fields = fields.filter(f => section2.includes(f.field_name));
@@ -1200,48 +1208,60 @@
     const extraFields = fields.filter(f =>
       !section2.includes(f.field_name) &&
       !section3.includes(f.field_name) &&
-      f.field_name !== 'lokasi_simpan'
+      f.field_name !== 'lokasi_simpan' &&
+      f.field_name !== 'jenis_naskah'
     );
     const locFields = fields.filter(f => f.field_name === 'lokasi_simpan');
 
-    const card = (step, title, desc, content, extraGridClass = '') =>
+    const card = (step, title, desc, content, headerExtra = '', extraGridClass = '') =>
       '<div class="process-card">'
       + '<div class="process-card-header">'
       + '<div class="process-card-step">' + step + '</div>'
       + '<div class="process-card-title">' + title + '</div>'
-      + '<div class="process-card-desc">' + desc + '</div>'
+      + (headerExtra ? headerExtra : '<div class="process-card-desc">' + desc + '</div>')
       + '</div>'
       + '<div class="form-grid metadata-grid ' + extraGridClass + '">' + content + '</div>'
       + '</div>';
 
     const renderFields = arr => arr.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
 
+    const currentJenis = metadata.jenis_naskah || 'Surat Masuk';
+    const pillsHtml = `
+      <div class="jenis-naskah-pills" role="radiogroup" aria-label="Jenis Naskah">
+        <button type="button" class="naskah-pill ${currentJenis === 'Surat Masuk' || !currentJenis ? 'active' : ''}" data-val="Surat Masuk" onclick="selectJenisNaskah_('Surat Masuk')" title="Surat Masuk">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+          <span>Surat Masuk</span>
+        </button>
+        <button type="button" class="naskah-pill ${currentJenis === 'Surat Keluar' ? 'active' : ''}" data-val="Surat Keluar" onclick="selectJenisNaskah_('Surat Keluar')" title="Surat Keluar">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          <span>Surat Keluar</span>
+        </button>
+        <input type="hidden" id="meta-jenis_naskah" data-field="jenis_naskah" value="${esc(currentJenis)}" onchange="syncJenisNaskahPills_(this.value)" />
+      </div>
+    `;
+
     let section2Html = '';
     if (section2Fields.length) {
       let inner = renderFields(section2Fields);
-      section2Html = card('2', 'Identitas Item', 'Informasi utama arsip', inner);
+      section2Html = card('2', 'Identitas Item', 'Informasi utama arsip', inner, pillsHtml);
     }
 
     let section3Html = '';
     if (section3Fields.length) {
-      const groupedNames = new Set(['klasifikasi_akses', 'tingkat_perkembangan', 'jumlah', 'satuan']);
-      const groupedFields = section3Fields.filter(f => groupedNames.has(f.field_name));
-      const otherFields = section3Fields.filter(f => !groupedNames.has(f.field_name));
+      const locNames = ['no_filing_cabinet', 'no_laci', 'no_folder'];
+      const locFields = section3Fields.filter(f => locNames.includes(f.field_name));
+      const otherFields = section3Fields.filter(f => !locNames.includes(f.field_name));
 
-      let inner = otherFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
-
-      if (groupedFields.length >= 2) {
-        const hasKlasifikasi = groupedFields.some(f => f.field_name === 'klasifikasi_akses');
-        const wrapClass = hasKlasifikasi ? 'form-grid grid-2' : (groupedFields.length === 3 ? 'lokasi-triple-row' : 'jumlah-satuan-row');
-        const wrapStyle = hasKlasifikasi ? 'grid-column: 1 / -1; padding-top: 8px;' : '';
-        inner += '<div class="' + wrapClass + '" style="' + wrapStyle + '">'
-          + groupedFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('')
+      let inner = '';
+      if (locFields.length) {
+        inner += '<div class="lokasi-triple-row">'
+          + locFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('')
           + '</div>';
-      } else {
-        inner += groupedFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
       }
 
-      section3Html = card('3', 'Detail Lokasi Fisik', 'Penyimpanan berkas', inner, 'metadata-grid-3');
+      inner += otherFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
+
+      section3Html = card('3', 'Detail Lokasi Fisik', 'Penyimpanan berkas', inner);
     }
 
     const extraHtml = extraFields.length
@@ -1306,25 +1326,34 @@
         f.is_required = 'TRUE';
         f.spreadsheet_column_name = 'Nomor Surat';
       }
+      if (f.field_name === 'jenis_naskah') {
+        f.input_type = 'select';
+        f.spreadsheet_column_name = 'Jenis Naskah';
+        f.is_visible_in_form = 'TRUE';
+      }
       if (f.field_name === 'no_filing_cabinet') f.is_required = 'TRUE';
       if (f.field_name === 'satuan') f.is_required = 'TRUE';
     });
     [
       ['nomor_surat', 'Nomor Surat', true, 'text', 2.5],
+      ['jenis_naskah', 'Jenis Naskah', false, 'select', 2.8],
       ['kepada', 'Kepada', false, 'text', 8.1],
       ['dari', 'Dari', false, 'text', 8.2],
       ['no_filing_cabinet', 'No Filing Cabinet', true, 'text', 9],
       ['no_laci', 'No Laci', true, 'text', 10],
       ['klasifikasi_akses', 'Klasifikasi Keamanan & Akses Arsip', true, 'select', 12]
     ].forEach(item => {
-      if (byName[item[0]]) return;
+      if (byName[item[0]]) {
+        byName[item[0]].is_visible_in_form = 'TRUE';
+        return;
+      }
       result.push({
         field_id: activityId + '_' + item[0],
         activity_id: activityId,
         field_name: item[0],
         spreadsheet_column_name: item[1],
         is_required: item[2] ? 'TRUE' : 'FALSE',
-        default_value: '',
+        default_value: item[0] === 'jenis_naskah' ? 'Surat Masuk' : '',
         input_type: item[3],
         sort_order: item[4],
         is_visible_in_form: 'TRUE'
@@ -1343,7 +1372,7 @@
       const ai = preferred.indexOf(a.field_name);
       const bi = preferred.indexOf(b.field_name);
       if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-      return Number(a.sort_order || 0) - Number(b.sort_order || 0);
+      return (Number(a.sort_order) || 99) - (Number(b.sort_order) || 99);
     });
   }
 
@@ -1372,7 +1401,7 @@
     const isRequired = field.is_required === 'TRUE' || field.is_required === true;
     const required = isRequired ? ' required' : '';
     const today = new Date().toISOString().slice(0, 10);
-    let current = value == null || value === '' ? (field.default_value || (key === 'tanggal' ? today : '')) : value;
+    let current = value == null || value === '' ? (field.default_value || (key === 'tanggal' ? today : (key === 'klasifikasi_akses' ? 'Terbuka' : ''))) : value;
     if (key === 'kode_klasifikasi' && value === '') current = '';
     if (key === 'tanggal') {
       current = normalizeDateToIso(current);
@@ -1637,19 +1666,11 @@
     const fields = Array.from(document.querySelectorAll('[data-field]'));
 
     fields.forEach(input => {
-      const handler = () => {
+      const handler = (event) => {
         if (!state.draft) return;
         const f = input.dataset.field;
         state.draft.metadata[f] = input.value;
-        
-        if (f === 'nomor_item_arsip') {
-          const folderInput = document.querySelector(`[data-field="no_folder"]`);
-          if (folderInput && folderInput.hasAttribute('readonly')) {
-            state.draft.metadata.no_folder = input.value;
-            folderInput.value = input.value;
-          }
-        }
-        
+        if (f === 'nomor_item_arsip' && event && event.isTrusted) state.draft.metadata._nomor_item_arsip_mode = 'MANUAL';
         updateFileName();
       };
 
@@ -1667,11 +1688,6 @@
                 input.value = padded;
                 if (state.draft && state.draft.metadata) {
                   state.draft.metadata[input.dataset.field] = padded;
-                  const folderInput = document.querySelector(`[data-field="no_folder"]`);
-                  if (folderInput && folderInput.hasAttribute('readonly')) {
-                    state.draft.metadata.no_folder = padded;
-                    folderInput.value = padded;
-                  }
                   updateFileName();
                 }
               }
@@ -1691,11 +1707,6 @@
             input.value = padded;
             if (state.draft && state.draft.metadata) {
               state.draft.metadata[input.dataset.field] = padded;
-              const folderInput = document.querySelector(`[data-field="no_folder"]`);
-              if (folderInput && folderInput.hasAttribute('readonly')) {
-                state.draft.metadata.no_folder = padded;
-                folderInput.value = padded;
-              }
               updateFileName();
             }
           }
@@ -1945,6 +1956,7 @@
       year: snap.year,
       activityId: snap.activityId,
       subActivityId: snap.subActivityId,
+      archiveId: snap.archiveId,
       nomor_item_arsip: metadata.nomor_item_arsip || ''
     });
 
@@ -2178,6 +2190,35 @@
     try { localStorage.removeItem(getProcessStateKey()); } catch (_) { console.warn('localStorage remove failed'); }
   }
 
+  function reconcileRestoredDraftContext_(draft, bootstrapData) {
+    if (!draft || !bootstrapData) return draft;
+    const activities = bootstrapData.activities || [];
+    const actId = draft.activity ? draft.activity.activity_id : '';
+    const activeActivity = activities.find(a => a.activity_id === actId);
+    if (!activeActivity) return draft;
+    draft.activity = activeActivity;
+    const subId = draft.subActivity ? draft.subActivity.sub_activity_id : '';
+    const activeSub = (activeActivity.subActivities || []).find(s => s.sub_activity_id === subId);
+    if (activeSub) draft.subActivity = activeSub;
+    return draft;
+  }
+
+  function buildArchiveContextMetadata_(activity, subActivity, fields) {
+    const metadata = {};
+    const contextDefaults = typeof buildArchiveLocationMetadata_ === 'function'
+      ? buildArchiveLocationMetadata_(activity, subActivity)
+      : {};
+    Object.keys(contextDefaults).forEach(key => { delete metadata[key]; });
+    Object.assign(metadata, contextDefaults);
+    if (subActivity && subActivity.default_kode_klasifikasi) {
+      metadata.kode_klasifikasi = subActivity.default_kode_klasifikasi;
+    }
+    metadata.nomor_item_arsip = '01';
+    metadata.jenis_naskah = 'Surat Masuk';
+    metadata.klasifikasi_akses = 'Terbuka';
+    return metadata;
+  }
+
   function restoreProcessStateFromLocal() {
     try {
       const key = getProcessStateKey();
@@ -2185,7 +2226,7 @@
       if (saved.draft) {
         const d = saved.draft;
         if (d && d.activity && d.subActivity && Array.isArray(d.fields) && d.metadata) {
-          state.draft = d;
+          state.draft = reconcileRestoredDraftContext_(d, state.bootstrap);
           if (!state.draft.sourceFile) state.draft.sourceFile = { id: '', name: '', url: '' };
           state.draft.sourceFile.isJustUploaded = false;
         } else {

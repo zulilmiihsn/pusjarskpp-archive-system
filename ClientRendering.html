@@ -41,6 +41,7 @@
     if (state.view === 'process') { if (typeof window.renderProcess === 'function') window.renderProcess(); else if (typeof renderProcess === 'function') renderProcess(); }
     else if (state.view === 'document_process') { if (typeof window.renderDocumentProcess === 'function') window.renderDocumentProcess(); else if (typeof renderDocumentProcess === 'function') renderDocumentProcess(); }
     else if (state.view === 'templates') { if (typeof window.renderTemplates === 'function') window.renderTemplates(); else if (typeof renderTemplates === 'function') renderTemplates(); }
+    else if (state.view === 'tutorials') { if (typeof window.renderTutorials === 'function') window.renderTutorials(); else if (typeof renderTutorials === 'function') renderTutorials(); }
     else if (state.view === 'history') { if (typeof window.renderHistory === 'function') window.renderHistory(); else if (typeof renderHistory === 'function') renderHistory(); }
     else if (state.view === 'inactive') { if (typeof window.renderInactiveSubActivities === 'function') window.renderInactiveSubActivities(); else if (typeof renderInactiveSubActivities === 'function') renderInactiveSubActivities(); }
     else if (state.view === 'audit') { if (typeof window.renderAuditLog === 'function') window.renderAuditLog(); else if (typeof renderAuditLog === 'function') renderAuditLog(); }
@@ -57,6 +58,7 @@
       process:          'Arsipkan Item',
       document_process: 'Arsipkan Dokumen',
       templates:        'Templat Item',
+      tutorials:        'Video Tutorial',
       history:          'Riwayat & Draf Arsip',
       inactive:         'Arsip Nonaktif',
       audit:            'Catatan Aktivitas',

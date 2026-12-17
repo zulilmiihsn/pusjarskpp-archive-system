@@ -2,7 +2,6 @@
 **
 
 # Allow Google Apps Script source files
-!*.gs
 !*.js
 !*.html
 !appsscript.json
@@ -29,3 +28,8 @@ EvaluatedIndex.html
 tmp_*.html
 temp_*.html
 ._*
+
+# Sisa file lama (digantikan .js / Styles*.html) dan folder cadangan
+*.gs
+Styles.html
+_backup*/**

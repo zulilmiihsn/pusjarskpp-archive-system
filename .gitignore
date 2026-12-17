@@ -31,3 +31,9 @@ rewrite.js
 # Misc tooling
 .jshintrc
 eslint.config.js
+
+# Cadangan pemulihan lokal
+_backup*/
+
+# Media tutorial berukuran besar (simpan di Drive, bukan Git)
+docs/tutorials/*.mp4

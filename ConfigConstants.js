@@ -50,8 +50,23 @@ const CONFIG_SHEETS = {
   ACCOUNTS: 'config_accounts',
   TEMPLATE_CATEGORIES: 'config_template_categories',
   TEMPLATE_CATEGORY_MAP: 'config_template_category_map',
-  DOCUMENT_TYPES: 'config_document_types'
+  DOCUMENT_TYPES: 'config_document_types',
+  TUTORIALS: 'config_tutorials'
 };
+
+const TUTORIAL_HEADERS = [
+  'tutorial_id',
+  'title',
+  'description',
+  'category',
+  'video_url',
+  'embed_type',
+  'duration',
+  'sort_order',
+  'is_active',
+  'created_at',
+  'updated_at'
+];
 
 const ARCHIVE_FIELD_KEYS = [
   'no_berkas',

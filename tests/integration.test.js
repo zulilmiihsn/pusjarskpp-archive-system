@@ -492,13 +492,11 @@ test('ParseEngine.analyze - surat KELUAR boleh mengisi kode_klasifikasi', () => 
   assert.ok(r.fields.kode_klasifikasi && r.fields.kode_klasifikasi.value, 'kode_klasifikasi harus terisi untuk surat keluar');
 });
 
-test('ParseEngine.analyze - segmen PDP di nomor: nomor tetap FULL, kode = segmen PDP', () => {
+test('ParseEngine.analyze - nomor surat diekstrak apa adanya tanpa paksa arah keluar', () => {
   const txt = 'Dinas X\nNomor: 273/P.3/PDP.07.1\nPerihal: Surat pemanggilan\n\nIsi surat...';
   const r = ParseEngine.analyze(txt, 'surat.pdf', {});
-  assert.strictEqual(r.documentDirection, 'keluar', 'segmen PDP harus memaksa arah keluar');
-  assert.strictEqual(r.fields.nomor_surat.value, '273/P.3/PDP.07.1', 'Nomor Surat harus tetap full, tidak dipotong');
-  assert.ok(r.fields.kode_klasifikasi, 'kode_klasifikasi harus terisi');
-  assert.strictEqual(r.fields.kode_klasifikasi.value, 'PDP.07.1', 'kode_klasifikasi hanya segmen PDP');
+  assert.strictEqual(r.documentDirection, 'masuk', 'Dinas X tanpa KOP LAN RI harus tetap surat masuk');
+  assert.strictEqual(r.fields.nomor_surat.value, '273/P.3/PDP.07.1', 'Nomor Surat harus tetap full apa adanya');
 });
 
 test('ParseEngine.analyze - tanggal dateline header terbaca', () => {

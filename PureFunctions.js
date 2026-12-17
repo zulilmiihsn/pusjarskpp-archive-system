@@ -46,6 +46,154 @@ function pad2_(value) {
   return text.length === 1 ? '0' + text : text;
 }
 
+function formatFilingCabinetLabel_(activity) {
+  if (!activity) return '';
+  const laciNo = String(activity.laci_no || activity.laciNo || '').trim();
+  const activityName = String(activity.activity_name || activity.label || '').trim();
+  if (!laciNo) return '';
+  const displayNo = /^\d+$/.test(laciNo) ? laciNo.padStart(2, '0') : laciNo;
+  return displayNo + (activityName ? '. Laci ' + activityName : '');
+}
+
+function buildArchiveLocationMetadata_(activity, subActivity) {
+  const filingCabinet = formatFilingCabinetLabel_(activity);
+  const laci = String(subActivity && subActivity.sub_activity_name || '').trim();
+  const archiveNumber = resolveSubActivityArchiveNumber_(subActivity, activity);
+  return {
+    no_filing_cabinet: filingCabinet,
+    _no_filing_cabinet_path: filingCabinet,
+    _no_filing_cabinet_url: activity && activity.laci_folder_id
+      ? 'https://drive.google.com/drive/folders/' + activity.laci_folder_id
+      : '',
+    no_laci: laci,
+    _no_laci_path: laci,
+    _no_laci_url: subActivity && subActivity.folder_id
+      ? 'https://drive.google.com/drive/folders/' + subActivity.folder_id
+      : '',
+    no_folder: archiveNumber ? pad2_(archiveNumber) : '',
+    _no_folder_path: '',
+    _no_folder_url: ''
+  };
+}
+
+function normalizeArchiveItemNumber_(value) {
+  const raw = String(value === null || value === undefined ? '' : value).trim();
+  if (!/^\d+$/.test(raw)) {
+    throw new Error('Nomor Item Arsip harus berupa angka bulat positif.');
+  }
+  const numeric = Number(raw);
+  if (!Number.isSafeInteger(numeric) || numeric < 1) {
+    throw new Error('Nomor Item Arsip harus dimulai dari 1.');
+  }
+  return String(numeric).padStart(2, '0');
+}
+
+function getNextArchiveItemNumberFromValues_(values) {
+  let maxNumber = 0;
+  (values || []).forEach(function (value, index) {
+    const raw = String(Array.isArray(value) ? value[0] : value || '').trim();
+    if (!raw) return;
+    let normalized;
+    try {
+      normalized = normalizeArchiveItemNumber_(raw);
+    } catch (error) {
+      throw new Error('Nomor Item Arsip tidak valid pada baris data ' + (index + 1) + ': "' + raw + '".');
+    }
+    maxNumber = Math.max(maxNumber, Number(normalized));
+  });
+  return normalizeArchiveItemNumber_(maxNumber + 1);
+}
+
+function getArchiveItemNumberMode_(metadata) {
+  return String(metadata && metadata._nomor_item_arsip_mode || '').toUpperCase() === 'MANUAL'
+    ? 'MANUAL'
+    : 'AUTO';
+}
+
+function buildArchiveContextKey_(year, activity, subActivity) {
+  return [
+    String(year || ''),
+    String(activity && activity.activity_id || ''),
+    String(subActivity && subActivity.sub_activity_id || ''),
+    cleanId_(activity && activity.spreadsheet_file_id || ''),
+    normalizeSheetName_(subActivity && subActivity.target_sheet_name || ''),
+    cleanId_(subActivity && subActivity.folder_id || '')
+  ].join('|');
+}
+
+/**
+ * Menjaga satu konteks arsip hanya memiliki satu sumber mapping yang tegas.
+ * Config dapat diedit langsung di Spreadsheet, jadi invariant ini tetap harus
+ * diperiksa saat runtime dan tidak boleh hanya mengandalkan UI Settings.
+ */
+function assertArchiveContextMappingInvariant_(config, year, activity, subActivity) {
+  const activityId = String(activity && activity.activity_id || '');
+  const subActivityId = String(subActivity && subActivity.sub_activity_id || '');
+  const spreadsheetId = cleanId_(activity && activity.spreadsheet_file_id || '');
+  const rawTargetSheetName = String(subActivity && subActivity.target_sheet_name || '').trim();
+  const targetSheetName = rawTargetSheetName ? normalizeSheetName_(rawTargetSheetName) : '';
+  const folderId = cleanId_(subActivity && subActivity.folder_id || '');
+
+  if (!spreadsheetId) {
+    throw new Error('Konfigurasi arsip tidak valid: spreadsheet_file_id kegiatan belum diisi.');
+  }
+  if (!targetSheetName) {
+    throw new Error('Konfigurasi arsip tidak valid: target_sheet_name sub-kegiatan belum diisi.');
+  }
+  if (!folderId) {
+    throw new Error('Konfigurasi arsip tidak valid: folder_id sub-kegiatan belum diisi.');
+  }
+
+  const configuredSubSpreadsheetId = cleanId_(subActivity && subActivity.spreadsheet_file_id || '');
+  if (configuredSubSpreadsheetId && configuredSubSpreadsheetId !== spreadsheetId) {
+    throw new Error(
+      'Konfigurasi arsip tidak valid: spreadsheet_file_id sub-kegiatan berbeda dari mapping kegiatan.'
+    );
+  }
+
+  const targetKey = targetSheetName.toLowerCase();
+  const activeRows = (config && config.subActivities || []).filter(function (candidate) {
+    if (!candidate) return false;
+    if (candidate.is_active !== undefined && !isTrue_(candidate.is_active)) return false;
+    return Number(candidate.year || year) === Number(year);
+  });
+
+  activeRows.forEach(function (candidate) {
+    const candidateActivityId = String(candidate.activity_id || '');
+    const candidateSubActivityId = String(candidate.sub_activity_id || '');
+    if (candidate === subActivity) return;
+
+    if (candidateActivityId === activityId && candidateSubActivityId === subActivityId) {
+      throw new Error('Konfigurasi arsip ambigu: sub_activity_id aktif terduplikasi dalam kegiatan yang sama.');
+    }
+
+    const candidateFolderId = cleanId_(candidate.folder_id || '');
+    if (candidateFolderId && candidateFolderId === folderId) {
+      throw new Error(
+        'Konfigurasi arsip ambigu: folder Drive dipakai oleh lebih dari satu sub-kegiatan aktif.'
+      );
+    }
+
+    const rawCandidateSheetName = String(candidate.target_sheet_name || '').trim();
+    const candidateSheetName = rawCandidateSheetName ? normalizeSheetName_(rawCandidateSheetName) : '';
+    if (candidateActivityId === activityId && candidateSheetName && candidateSheetName.toLowerCase() === targetKey) {
+      throw new Error(
+        'Konfigurasi arsip ambigu: tab detail "' + targetSheetName +
+        '" dipakai oleh sub-kegiatan aktif "' + String(candidate.sub_activity_name || candidateSubActivityId) +
+        '" dan "' + String(subActivity.sub_activity_name || subActivityId) + '".'
+      );
+    }
+  });
+
+  return true;
+}
+
+function isPersistedArchiveDetailRow_(metadata) {
+  return !!String(metadata && (
+    metadata.uraian_informasi_item || metadata.lokasi_simpan
+  ) || '').trim();
+}
+
 /**
  * Nomor urut sub-kegiatan disimpan di sort_order.
  * no_folder pada config adalah nomor folder tingkat kegiatan, bukan kolom
@@ -250,4 +398,71 @@ function invalidateTemplatesCache_(year) {
     const y = year || ConfigService.getSettings().currentYear || DEFAULT_YEAR;
     CacheService.getScriptCache().remove('tpl_data_' + y);
   } catch (_) {}
+}
+
+function invalidateTutorialsCache_() {
+  try {
+    CacheService.getScriptCache().remove('portal_tutorials_list');
+  } catch (_) {}
+}
+
+/**
+ * Parse video URL to identify type (youtube, drive, direct) and construct embed URL + thumbnail.
+ * @param {string} rawUrl
+ * @return {{embedType: string, videoId: string, embedUrl: string, thumbnailUrl: string, valid: boolean}}
+ */
+function parseVideoEmbedInfo_(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url) return { embedType: 'none', videoId: '', embedUrl: '', thumbnailUrl: '', valid: false };
+
+  // 1. YouTube
+  const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/i);
+  if (ytMatch) {
+    const videoId = ytMatch[1];
+    return {
+      embedType: 'youtube',
+      videoId: videoId,
+      embedUrl: 'https://www.youtube-nocookie.com/embed/' + videoId + '?autoplay=1&rel=0',
+      thumbnailUrl: 'https://img.youtube.com/vi/' + videoId + '/hqdefault.jpg',
+      valid: true
+    };
+  }
+
+  // 2. Google Drive Video
+  let driveId = '';
+  const fileMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]{25,})/i);
+  const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]{25,})/i);
+  if (fileMatch) {
+    driveId = fileMatch[1];
+  } else if (idMatch) {
+    driveId = idMatch[1];
+  } else if (/drive\.google\.com/i.test(url)) {
+    const genericMatch = url.match(/([a-zA-Z0-9_-]{25,})/);
+    if (genericMatch) driveId = genericMatch[1];
+  } else if (/^[a-zA-Z0-9_-]{25,50}$/.test(url)) {
+    driveId = url;
+  }
+
+  if (driveId) {
+    return {
+      embedType: 'drive',
+      videoId: driveId,
+      embedUrl: 'https://drive.google.com/file/d/' + driveId + '/preview',
+      thumbnailUrl: 'https://drive.google.com/thumbnail?id=' + driveId + '&sz=w800',
+      valid: true
+    };
+  }
+
+  // 3. Direct Video File (MP4, WebM, OGG) or generic web URL
+  if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url) || url.startsWith('http://') || url.startsWith('https://')) {
+    return {
+      embedType: 'direct',
+      videoId: '',
+      embedUrl: url,
+      thumbnailUrl: '',
+      valid: true
+    };
+  }
+
+  return { embedType: 'unknown', videoId: '', embedUrl: url, thumbnailUrl: '', valid: false };
 }

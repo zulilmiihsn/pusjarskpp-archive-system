@@ -95,7 +95,7 @@ const SettingsBootstrapImpl_ = {
             effective_mapping_status: mappingStatus,
             folder: DriveService.folderDtoFromConfig(sub.folder_id, sub.folder_path || sub.sub_activity_name),
             spreadsheetFile: DriveService.fileDtoFromConfig(
-              sub.spreadsheet_file_id || activity.spreadsheet_file_id,
+              activity.spreadsheet_file_id,
               effectiveSheetName || activity.activity_name,
               MimeType.GOOGLE_SHEETS
             )

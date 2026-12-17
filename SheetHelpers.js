@@ -518,7 +518,9 @@ function writeRekapSummary_(sheet, rowIndex, summary) {
   sheet.getRange(rowIndex, REKAP_FALLBACK_START_COL, 1, Math.max(findLastRekapHeaderColumn_(sheet) - REKAP_FALLBACK_START_COL + 1, 1))
     .setBorder(true, true, true, true, true, true)
     .setWrap(true)
-    .setVerticalAlignment('middle');
+    .setVerticalAlignment('middle')
+    .setFontFamily('Bookman Old Style')
+    .setFontSize(11);
 }
 
 function writeRekapIdentity_(sheet, rowIndex, activity, subActivity, options) {
@@ -566,7 +568,9 @@ function writeRekapIdentity_(sheet, rowIndex, activity, subActivity, options) {
   sheet.getRange(rowIndex, REKAP_FALLBACK_START_COL, 1, Math.max(findLastRekapHeaderColumn_(sheet) - REKAP_FALLBACK_START_COL + 1, 1))
     .setBorder(true, true, true, true, true, true)
     .setWrap(true)
-    .setVerticalAlignment('middle');
+    .setVerticalAlignment('middle')
+    .setFontFamily('Bookman Old Style')
+    .setFontSize(11);
 }
 
 // Sel "No. Filing Cabinet" di Rekap = hyperlink: teks "<laci_no>. Laci <nama kegiatan>",
@@ -775,19 +779,18 @@ function normalizeComparableText_(value) {
 }
 
 function getArchiveSpreadsheetId_(activity, subActivity) {
-  const subSpreadsheetId = subActivity && subActivity.spreadsheet_file_id
-    ? cleanId_(subActivity.spreadsheet_file_id)
-    : '';
-  const activitySpreadsheetId = activity && activity.spreadsheet_file_id
-    ? cleanId_(activity.spreadsheet_file_id)
-    : '';
-  const spreadsheetId = subSpreadsheetId || activitySpreadsheetId;
+  const spreadsheetId = cleanId_(activity && activity.spreadsheet_file_id || subActivity && subActivity.spreadsheet_file_id || '');
   if (!spreadsheetId) throw new Error('Spreadsheet arsip belum dipetakan untuk kegiatan/sub-kegiatan ini.');
   return spreadsheetId;
 }
 
+function getMappedDetailSheetName_(subActivity) {
+  const raw = String(subActivity && subActivity.target_sheet_name || '').trim();
+  return raw ? normalizeSheetName_(raw) : '';
+}
+
 function ensureDetailSheet_(ss, activity, subActivity) {
-  const targetName = normalizeSheetName_(subActivity.target_sheet_name || subActivity.sub_activity_name || DEFAULT_DETAIL_SHEET_NAME);
+  const targetName = getMappedDetailSheetName_(subActivity) || normalizeSheetName_(subActivity && subActivity.sub_activity_name || DEFAULT_DETAIL_SHEET_NAME);
   let sheet = ss.getSheetByName(targetName);
   if (sheet) return sheet;
 
@@ -835,15 +838,15 @@ function ensureDetailSheet_(ss, activity, subActivity) {
 }
 
 function findExistingDetailSheet_(ss, subActivity) {
-  const candidates = [
-    subActivity && subActivity.target_sheet_name,
-    subActivity && subActivity.effective_target_sheet_name,
-    subActivity && subActivity.sub_activity_name,
-    DEFAULT_DETAIL_SHEET_NAME
-  ].filter(Boolean);
-  for (let i = 0; i < candidates.length; i++) {
-    const sheet = ss.getSheetByName(normalizeSheetName_(candidates[i]));
+  const targetName = getMappedDetailSheetName_(subActivity);
+  if (targetName) {
+    const sheet = ss.getSheetByName(targetName);
     if (sheet) return sheet;
+  }
+  const fallback = normalizeSheetName_(subActivity && subActivity.sub_activity_name || '');
+  if (fallback) {
+    const fallbackSheet = ss.getSheetByName(fallback);
+    if (fallbackSheet) return fallbackSheet;
   }
   return null;
 }
@@ -903,14 +906,14 @@ function formatBasicDetailSheet_(sheet, activity, subActivity) {
     .setWrap(true);
 
   // Ukuran font spesifik: Baris judul (6-7) dan Baris nomor (8)
-  sheet.getRange('B6:N7').setFontSize(10);
+  sheet.getRange('B6:N7').setFontSize(11);
   sheet.getRange('B8:N8').setFontSize(7);
 
   const dataRows = 24;
   sheet.getRange(DETAIL_DATA_START_ROW, DETAIL_FALLBACK_START_COL, dataRows, DETAIL_FIELD_ORDER.length)
     .setBorder(true, true, true, true, true, true, '#000000', SpreadsheetApp.BorderStyle.SOLID)
     .setFontFamily('Bookman Old Style')
-    .setFontSize(10)
+    .setFontSize(11)
     .setVerticalAlignment('middle')
     .setWrap(true);
   const noBerkasRows = [];

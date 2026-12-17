@@ -1338,6 +1338,35 @@
   }
 
   function bindWorkspaceInit() {
+    const syncButton = document.getElementById('sync-existing-files');
+    if (syncButton) {
+      syncButton.addEventListener('click', async function () {
+        if (state.workspaceInitLoading) return;
+        const year = Number((state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026);
+        state.workspaceInitLoading = true;
+        syncButton.disabled = true;
+        try {
+          if (typeof showYearLoading === 'function') {
+            showYearLoading(year, 'Merekonsiliasi arsip...', 'Mencocokkan Drive, tab detail, dan archive_log');
+          }
+          const syncResult = await api('syncExistingPhysicalFiles', { year: year });
+          const summary = (syncResult.imported || 0) + ' baru, ' +
+            (syncResult.repairedRows || 0) + ' baris dipulihkan, ' +
+            (syncResult.repairedLogs || 0) + ' log dipulihkan';
+          showToast('Sinkronisasi selesai: ' + summary + '.');
+          state.bootstrap = null;
+          invalidateViewCache();
+          if (typeof loadBootstrap === 'function') await loadBootstrap();
+        } catch (error) {
+          showToast('Sinkronisasi gagal: ' + errorMessage(error));
+        } finally {
+          state.workspaceInitLoading = false;
+          syncButton.disabled = false;
+          if (typeof hideYearLoading === 'function') hideYearLoading();
+        }
+      });
+    }
+
     const button = document.getElementById('init-workspace');
     if (button) {
       button.addEventListener('click', async () => {
@@ -1446,10 +1475,16 @@
             <span>${found} item ditemukan, ${created} folder baru dibuat otomatis</span>
           </div>
         </div>
-        <a class="btn" href="${esc(result.rootFolderUrl)}" target="_blank" style="background: var(--surface); color: var(--text); border-color: var(--border);">
-          ${iconSvg('externalLink')}
-          Buka di Drive
-        </a>
+        <div class="button-row">
+          <button class="btn" id="sync-existing-files" type="button">
+            ${iconSvg('refresh')}
+            Sinkronkan Data Arsip
+          </button>
+          <a class="btn" href="${esc(result.rootFolderUrl)}" target="_blank" style="background: var(--surface); color: var(--text); border-color: var(--border);">
+            ${iconSvg('externalLink')}
+            Buka di Drive
+          </a>
+        </div>
       </div>
       <div class="premium-checklist">
         <div class="premium-checklist-item">

@@ -6,7 +6,7 @@
  */
 const POLICY_GUEST_ENDPOINTS_ = [
   'getBootstrap', 'getDecorativeAssets', 'getTemplatesData', 'getSystemVersion',
-  'login', 'logout', 'getCurrentUser'
+  'login', 'logout', 'getCurrentUser', 'getTutorials'
 ];
 
 const POLICY_AUTH_ENDPOINTS_ = [
@@ -32,7 +32,8 @@ const POLICY_ADMIN_ENDPOINTS_ = [
   'renameDriveItem', 'trashArchiveFolder', 'deleteSubActivity',
   'trashSubActivityFolder', 'cleanupTrashedSubActivities', 'cleanupOrphanedLainLainSheets', 'cleanupAllOrphanedSheets',
   'deleteTemplateCategory', 'purgeSubActivity', 'getAdminAuditLogs',
-  'resetWorkspace', 'listAccounts', 'saveAccount', 'deleteAccount'
+  'resetWorkspace', 'listAccounts', 'saveAccount', 'deleteAccount',
+  'saveTutorial', 'deleteTutorial'
 ];
 
 // Boleh tanpa sesi hanya saat bootstrap benar-benar belum memiliki admin.
@@ -60,7 +61,7 @@ const POLICY_MUTATING_ENDPOINTS_ = [
   'restoreSubActivity', 'purgeSubActivity', 'resetWorkspace',
   'renameSubActivity', 'updateSubActivityMetadata', 'saveAccount',
   'deleteAccount', 'createParentFolder', 'convertSubActivityToParent',
-  'syncExistingPhysicalFiles'
+  'syncExistingPhysicalFiles', 'saveTutorial', 'deleteTutorial'
 ];
 
 const ENDPOINT_ACCESS_POLICY_ = (function () {

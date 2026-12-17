@@ -199,7 +199,11 @@
               state.draft = null;
               state.draftPrompted = false;
               state.selectedFile = null;
+              state.preselectedActivityId = null;
+              state.preselectedSubActivityId = null;
               state.preselectedTargetFolderId = null;
+              state.preselectedTargetFolderName = null;
+              state.preselectedFolderBreadcrumb = [];
               if (typeof clearProcessStateFromLocal === 'function') {
                 clearProcessStateFromLocal();
               }
