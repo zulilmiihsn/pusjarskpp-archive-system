@@ -292,10 +292,7 @@ const SubActivityController = {
               activityId: activity.activity_id,
               targetFolderId: correctFolder.getId()
             });
-            const oldSubs = ConfigRepository.getSubActivitiesForSync(year, activity.activity_id);
-            oldSubs.forEach(function (sub) {
-              ConfigRepository.deactivateSubActivity(year, activity.activity_id, sub.sub_activity_id, 'RE_LINKED');
-            });
+            // Sinkronisasi di bawah memeriksa ulang folder sebelum menonaktifkan pemetaan lama.
           }
         } catch (e) {
           console.warn('Auto-repair targetFolder failed: ' + e.message);
@@ -374,15 +371,24 @@ const SubActivityController = {
       });
 
       const currentSubs = ConfigRepository.getSubActivitiesForSync(year, payload.activityId);
-      const activeFolderIds = currentSubs.filter(function (s) { return isTrue_(s.is_active); }).map(function (s) { return s.folder_id; }).filter(Boolean);
-      if (activeFolderIds.length > 0) {
-        ConfigRepository.deactivateSubActivityRows(year, payload.activityId, activeFolderIds, 'MANUAL_REPAIR');
-      }
-
       activity.target_folder_id = correctFolder.getId();
       const liveEntries = buildSyncSubActivityEntries_(correctFolder, activity);
+      const liveFolderIds = liveEntries.map(function (entry) { return entry.folder.getId(); });
+
+      // Hanya nonaktifkan baris yang foldernya tidak lagi ada di laci target,
+      // supaya sub-kegiatan yang valid tetap menjaga sub_activity_id aslinya.
+      const staleFolderIds = currentSubs
+        .filter(function (s) {
+          return isTrue_(s.is_active) && s.folder_id && liveFolderIds.indexOf(s.folder_id) === -1 &&
+            confirmedOutsideActivity_(s.folder_id, activity.target_folder_id);
+        })
+        .map(function (s) { return s.folder_id; });
+      if (staleFolderIds.length > 0) {
+        ConfigRepository.deactivateSubActivityRows(year, payload.activityId, staleFolderIds, 'MANUAL_REPAIR');
+      }
+
       liveEntries.forEach(function (entry) {
-        _syncProcessEntry_(entry, activity, year, []);
+        _syncProcessEntry_(entry, activity, year, currentSubs);
       });
 
       ConfigRepository.deduplicateSubActivitySheetRows(year, payload.activityId);
@@ -744,6 +750,29 @@ function _syncResolveSpreadsheet_(activity, year) {
   return false;
 }
 
+// Listing Drive bisa tertinggal setelah folder dibuat atau diganti nama.
+// Periksa hanya ID yang tidak muncul. Akses gagal atau induk tak terlihat bukan bukti penghapusan.
+function confirmedOutsideActivity_(folderId, targetId) {
+  if (!folderId || !targetId || folderId === targetId) return false;
+  try {
+    let folder = DriveApp.getFolderById(folderId);
+    const visited = new Set();
+    while (folder) {
+      const id = folder.getId();
+      if (id === targetId || visited.has(id)) return false;
+      if (folder.isTrashed()) return true;
+      visited.add(id);
+      const parents = folder.getParents();
+      if (!parents.hasNext()) return id === DriveApp.getRootFolder().getId();
+      folder = parents.next();
+      if (parents.hasNext()) return false;
+    }
+  } catch (error) {
+    console.warn('Status folder belum terkonfirmasi. Pemetaan dipertahankan.');
+  }
+  return false;
+}
+
 function _syncDeactivateMissing_(year, activity, existingSubs, liveFolderIds, migratedHeirIds) {
   migratedHeirIds = migratedHeirIds || {};
   const deletedIds = existingSubs
@@ -753,7 +782,7 @@ function _syncDeactivateMissing_(year, activity, existingSubs, liveFolderIds, mi
       if (liveFolderIds.indexOf(sub.folder_id) !== -1) return false; // masih leaf
       if (migratedHeirIds[sub.folder_id]) return false;      // sudah dimigrasi ke heir
       // Nonaktifkan jika folder tidak ada di daftar liveFolderIds laci ini (terhapus atau mis-mapped ke laci lain)
-      return true;
+      return confirmedOutsideActivity_(sub.folder_id, activity.target_folder_id);
     })
     .map(function (sub) { return sub.folder_id; });
   if (deletedIds.length === 0) return false;
@@ -894,7 +923,9 @@ function _syncAddNewEntry_(entry, folder, folderName, activity, year, spreadshee
 function _syncRestoreEntry_(entry, folder, folderName, existingSub, activity, year, spreadsheet, spreadsheetFileId) {
   const inactiveReason = String(existingSub.inactive_reason || '');
   if (inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_MISSING ||
-      inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED) {
+      inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED ||
+      inactiveReason === 'MANUAL_REPAIR' ||
+      inactiveReason === 'RE_LINKED') {
     // proceed to restore
   } else {
     return false;

@@ -448,8 +448,13 @@ function onRekapSheetEdit(e) {
 
     if (matchedSubActivity) {
       if (matchedSubActivity.default_kode_klasifikasi !== newValue) {
-        matchedSubActivity.default_kode_klasifikasi = newValue;
-        ConfigRepository.updateSubActivity(year, matchedActivityId, matchedSubActivity.sub_activity_id, matchedSubActivity);
+        ConfigRepository.updateSubActivityMapping({
+          year: year,
+          activityId: matchedActivityId,
+          subActivityId: matchedSubActivity.sub_activity_id,
+          defaultKodeKlasifikasi: newValue
+        });
+        CacheHelper.invalidate(year);
       }
     }
   } catch (error) {

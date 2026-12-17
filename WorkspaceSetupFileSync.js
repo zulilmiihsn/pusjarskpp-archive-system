@@ -199,7 +199,8 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
         if (metadataList.length) {
           const writeResults = withLock_(function () {
             const rows = SpreadsheetService.appendArchiveRowsBulk(activity, subActivity, metadataList);
-            SpreadsheetService.updateRekapSummary(activity, subActivity, {});
+            const rekap = refreshArchiveRekap_(activity, subActivity, {});
+            if (rekap.warning) wsPushReport_(report, 'warning', subActivity.sub_activity_name + ': ' + rekap.warning);
             return rows;
           });
 
@@ -233,7 +234,8 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
 
       if (refreshSummary) {
         withLock_(function () {
-          SpreadsheetService.updateRekapSummary(activity, subActivity, {});
+          const rekap = refreshArchiveRekap_(activity, subActivity, {});
+          if (rekap.warning) wsPushReport_(report, 'warning', subActivity.sub_activity_name + ': ' + rekap.warning);
         });
       }
     });

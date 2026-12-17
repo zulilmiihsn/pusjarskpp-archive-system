@@ -11,7 +11,7 @@
   */
   var VIEW_FRESHNESS_MS = 10000;
   var VIEW_CACHE_MAX_ENTRIES = 200;
-  var VERSION_POLL_INTERVAL_MS = 10000;
+  var VERSION_POLL_INTERVAL_MS = 60000;
   // Timeout harus mengikuti kelas operasi. google.script.run tidak dapat dibatalkan
   // dari client; timeout yang terlalu pendek pada mutasi panjang membuat UI terlihat
   // gagal padahal server masih bekerja dan mendorong user mengulang operasi.
@@ -47,7 +47,7 @@
     const keys = Object.keys(params)
       .filter(k => params[k] !== null && params[k] !== undefined && params[k] !== '')
       .sort();
-    return viewName + ':' + keys.map(k => k + '=' + String(params[k])).join('&');
+    return viewName + ':' + keys.map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k]))).join('&');
   }
 
   function getCachedView(viewName, params) {
@@ -98,18 +98,6 @@
 
   const _inflightFetches = Object.create(null);
 
-  function hasInflightFetch(viewName, params) {
-    return !!_inflightFetches[cacheKey(viewName, params)];
-  }
-
-  function setInflightFetch(viewName, params) {
-    _inflightFetches[cacheKey(viewName, params)] = true;
-  }
-
-  function clearInflightFetch(viewName, params) {
-    delete _inflightFetches[cacheKey(viewName, params)];
-  }
-
   function trimViewCache(maxEntries) {
     const keys = Object.keys(viewCache);
     if (keys.length <= maxEntries) return;
@@ -121,6 +109,9 @@
   }
 
   function invalidateViewCache(viewName) {
+    for (const key of Object.keys(_inflightFetches)) {
+      if (!viewName || key === viewName || key.startsWith(viewName + ':')) delete _inflightFetches[key];
+    }
     if (!viewName) {
       for (const k of Object.keys(viewCache)) {
         delete viewCache[k];

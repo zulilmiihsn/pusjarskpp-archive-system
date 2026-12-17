@@ -5,7 +5,7 @@ const DriveArchiveImpl_ = {
   copyToFinalFolder: function (sourceFile, targetFolderId, finalFileName, year) {
     return withRetry_(() => {
       const targetFolder = DriveApp.getFolderById(targetFolderId);
-      const fileName = getUniqueFileName_(targetFolder, finalFileName || sourceFile.getName());
+      const fileName = getUniqueFileName_(targetFolder, finalFileName || sourceFile.getName(), sourceFile.getId());
 
       let isAlreadyInTarget = false;
       const parents = sourceFile.getParents();

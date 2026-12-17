@@ -241,6 +241,19 @@ function collectPersistedArchiveItemNumbers_(sheet) {
   return pairs;
 }
 
+// Rekap dapat dibangun ulang dari detail. Kegagalannya tidak membatalkan perubahan detail.
+function refreshArchiveRekap_(activity, subActivity, metadata) {
+  try {
+    const result = SpreadsheetService.updateRekapSummary(activity, subActivity, metadata);
+    if (!result) throw new Error('Lembar rekap tidak ditemukan.');
+    SpreadsheetApp.flush();
+    return { result: result, warning: '' };
+  } catch (error) {
+    console.warn('Pembaruan rekap tertunda: ' + error.message);
+    return { result: null, warning: 'Perubahan sudah tersimpan. Rekap belum diperbarui. Jalankan sinkronisasi ulang.' };
+  }
+}
+
 const SpreadsheetService = {
   getNextItemNumber: function (activity, subActivity) {
     try {
@@ -265,23 +278,40 @@ const SpreadsheetService = {
     const rowIndex = findWritableDetailRow_(sheet);
     const startCol = getDetailStartColumn_(sheet);
 
-    writeDetailRows_(sheet, rowIndex, startCol, [metadata]);
-    sortDetailSheetByNomorItemArsip_(sheet);
-
-    // Sort mengubah urutan baris; cari ulang posisi baris via URL file agar
-    // spreadsheet_row_number yang dicatat tidak basi (edit/hapus bisa salah baris).
-    let finalRow = rowIndex;
-    if (metadata._lokasi_simpan_url) {
-      const located = locateDetailRowByUrl_(sheet, metadata._lokasi_simpan_url);
-      if (located) finalRow = located;
-    }
-
-    return {
+    const result = {
       spreadsheetId: ss.getId(),
       spreadsheetUrl: ss.getUrl(),
       sheetName: sheet.getName(),
-      rowNumber: finalRow
+      rowNumber: rowIndex
     };
+    const url = metadata._lokasi_simpan_url;
+    try {
+      writeDetailRows_(sheet, rowIndex, startCol, [metadata]);
+      sortDetailSheetByNomorItemArsip_(sheet);
+      SpreadsheetApp.flush();
+
+      // Sort mengubah urutan baris; cari ulang posisi baris via URL file agar
+      // spreadsheet_row_number yang dicatat tidak basi (edit/hapus bisa salah baris).
+      if (url) result.rowNumber = locateDetailRowByUrl_(sheet, url) || rowIndex;
+    } catch (error) {
+      // Google dapat menerima batch sebelum koneksi putus atau pemformatan gagal.
+      // Jangan mengulang penulisan atau membuang file jika hasilnya belum pasti.
+      console.warn('appendArchiveRow: ' + error.message);
+      let located = 0;
+      try {
+        if (url) located = locateDetailRowByUrl_(sheet, url);
+      } catch (readError) {
+        console.warn('Verifikasi detail gagal: ' + readError.message);
+      }
+      if (!located) {
+        const uncertain = new Error('File dipertahankan. Status penyimpanan belum pasti. Periksa lembar detail sebelum mengirim ulang.');
+        uncertain.errorCode = 'ARCHIVE_WRITE_UNCERTAIN';
+        throw uncertain;
+      }
+      result.rowNumber = located;
+      result.warning = 'Detail sudah tercatat. Periksa urutan dan format baris.';
+    }
+    return result;
   },
 
   appendArchiveRowsBulk: function (activity, subActivity, metadataList) {
@@ -1390,6 +1420,159 @@ const SpreadsheetService = {
       console.error('SpreadsheetService.renameSubActivitySheet failed: ' + e.message);
       return false;
     }
+  },
+
+  cleanupOrphanedLainLainSheets: function (year) {
+    return this._cleanupOrphanedSheets_(year, 'lain_lain');
+  },
+
+  cleanupAllOrphanedSheets: function (year) {
+    return this._cleanupOrphanedSheets_(year, '');
+  },
+
+  _cleanupOrphanedSheets_: function (year, onlyActivityId) {
+    const resolvedYear = Validator.requireYear(year || ConfigService.getSettings().currentYear || DEFAULT_YEAR);
+    const config = CacheHelper.getConfig(resolvedYear);
+    const activities = (config.activities || []).filter(function (activity) {
+      return activity && activity.activity_id;
+    });
+
+    const subsBySpreadsheet = Object.create(null);
+    const activityBySpreadsheet = Object.create(null);
+    const shared = new Set();
+    function register(id, activity) {
+      if (!subsBySpreadsheet[id]) {
+        subsBySpreadsheet[id] = [];
+        activityBySpreadsheet[id] = activity;
+      } else if (activityBySpreadsheet[id].activity_id !== activity.activity_id) {
+        shared.add(id);
+      }
+    }
+
+    activities.forEach(function (activity) {
+      const rootSsId = cleanId_(activity.spreadsheet_file_id || '');
+      if (rootSsId) register(rootSsId, activity);
+      const actSubs = ConfigRepository.getSubActivitiesForSync(resolvedYear, activity.activity_id);
+      actSubs.forEach(function (sub) {
+        const ssId = cleanId_(sub.spreadsheet_file_id || activity.spreadsheet_file_id || '');
+        if (!ssId) return;
+        register(ssId, activity);
+        subsBySpreadsheet[ssId].push(sub);
+      });
+    });
+
+    const removedSheets = [];
+    let removedRows = 0;
+    let skippedNonEmptySheets = 0;
+    let spreadsheetsChecked = 0;
+
+    function addValidSheetName_(set, name) {
+      const raw = String(name || '').trim();
+      if (!raw) return;
+      set[raw.toLowerCase()] = true;
+      const norm = normalizeSheetName_(raw);
+      if (norm) set[norm.toLowerCase()] = true;
+    }
+
+    // Nilai 0, false, rumus dengan hasil kosong, dan catatan tetap merupakan data.
+    function hasContent_(row) {
+      return row.some(function (cell) { return cell !== ''; });
+    }
+
+    function isEmptySheet_(sheet) {
+      // Termasuk judul dan kolom tambahan di luar format standar arsip.
+      if (sheet.getLastRow() !== 0 || sheet.getLastColumn() !== 0) return false;
+      if (sheet.getCharts().length || sheet.getImages().length || sheet.getDrawings().length) return false;
+      // Catatan saja tidak selalu memperluas rentang data.
+      const range = sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns());
+      return range.isBlank() && !range.getNotes().some(hasContent_);
+    }
+
+    Object.keys(subsBySpreadsheet).forEach(function (ssId) {
+      const activity = activityBySpreadsheet[ssId];
+      if (onlyActivityId && activity.activity_id !== onlyActivityId) return;
+      // Jangan menebak kepemilikan saat konfigurasi tidak lengkap atau dipakai bersama.
+      if (shared.has(ssId) || !subsBySpreadsheet[ssId].length) return;
+      const ss = openSpreadsheetById_(ssId);
+      spreadsheetsChecked++;
+
+      const subs = subsBySpreadsheet[ssId] || [];
+      const activeSubs = subs.filter(function (sub) { return isTrue_(sub.is_active); });
+      const protectedSubs = subs.filter(function (sub) {
+        if (isTrue_(sub.is_active)) return true;
+        const reason = String(sub.inactive_reason || '').trim();
+        // Pertahankan sheet sub-kegiatan yang hanya dinonaktifkan secara manual (bukan terhapus/re-mapped)
+        return !reason || reason === SUB_ACTIVITY_INACTIVE_REASON.MANUAL;
+      });
+
+      const validSheetNames = Object.create(null);
+      addValidSheetName_(validSheetNames, REKAP_SHEET_NAME);
+      addValidSheetName_(validSheetNames, DEFAULT_DETAIL_SHEET_NAME);
+      const rekapSheet = findRekapSheet_(ss);
+      if (rekapSheet) addValidSheetName_(validSheetNames, rekapSheet.getName());
+
+      protectedSubs.forEach(function (sub) {
+        addValidSheetName_(validSheetNames, sub.target_sheet_name);
+        addValidSheetName_(validSheetNames, sub.sub_activity_name);
+        addValidSheetName_(validSheetNames, sub.formal_archive_name);
+      });
+
+      // 1. Hapus sheet detail yatim yang kosong (jangan pernah hapus sheet terakhir atau sheet berisi data)
+      if (!rekapSheet) return;
+      const sheets = ss.getSheets().slice();
+      for (let i = 0; i < sheets.length; i++) {
+        if (ss.getSheets().length <= 1) break;
+        const sheet = sheets[i];
+        const sName = String(sheet.getName() || '').trim();
+        if (validSheetNames[sName.toLowerCase()]) continue;
+        if (!isEmptySheet_(sheet)) {
+          skippedNonEmptySheets++;
+          continue;
+        }
+        ss.deleteSheet(sheet);
+        removedSheets.push(sName);
+      }
+
+      // 2. Hapus baris Rekap yatim yang tidak dimiliki sub-kegiatan aktif maupun nonaktif-manual
+      const count = rekapSheet.getLastRow() - REKAP_DATA_START_ROW + 1;
+      if (count <= 0) return;
+      const lookup = buildRekapRowLookup_(rekapSheet);
+      const claimed = new Set();
+      protectedSubs.forEach(function (sub) {
+        claimed.add(Number(sub.rekap_row_number));
+        claimed.add(findRekapRowForSubActivityFromLookup_(lookup, sub));
+      });
+      const width = rekapSheet.getMaxColumns();
+      const range = rekapSheet.getRange(REKAP_DATA_START_ROW, 1, count, width);
+      const values = range.getValues();
+      const notes = range.getNotes();
+      const formulas = range.getFormulas();
+      const before = removedRows;
+      try {
+        for (let i = count - 1; i >= 0; i--) {
+          const row = REKAP_DATA_START_ROW + i;
+          if (claimed.has(row) || hasContent_(values[i]) || hasContent_(notes[i]) || hasContent_(formulas[i])) continue;
+          const current = rekapSheet.getRange(row, 1, 1, width);
+          if (!current.isBlank() || current.getNotes().some(hasContent_)) continue;
+          rekapSheet.deleteRow(row);
+          removedRows++;
+        }
+      } finally {
+        if (removedRows > before && activeSubs.length) {
+          SpreadsheetService.reconcileRekapSubActivities(activity, activeSubs);
+        }
+      }
+    });
+
+    CacheHelper.invalidate(resolvedYear);
+    return {
+      success: true,
+      year: resolvedYear,
+      removedSheets: removedSheets,
+      removedRows: removedRows,
+      skippedNonEmptySheets: skippedNonEmptySheets,
+      spreadsheetsChecked: spreadsheetsChecked
+    };
   }
 };
 // Private helper functions moved to SheetHelpers.gs

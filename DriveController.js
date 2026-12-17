@@ -103,10 +103,12 @@ const DriveController = {
     Validator.requireId(payload.fileId, 'File ID');
     requireWithinWorkspace_(payload.fileId, payload.year);
     const log = ConfigRepository.getArchiveLogByFileId(payload.fileId);
+    let warning = '';
     if (log && log.archive_id) {
        // Role petugas/admin sudah tervalidasi. Core menghapus secara atomik:
        // baris sheet + log + file Drive.
-       ArchiveController._deleteArchiveCore_({ archiveId: log.archive_id, year: payload.year });
+       const result = ArchiveController._deleteArchiveCore_({ archiveId: log.archive_id, year: payload.year });
+       warning = result.warning || '';
        auditAction_(actor, 'ARCHIVE_DELETED', {
          year: payload.year || log.year, activityId: log.activity_id, subActivityId: log.sub_activity_id,
          folderId: log.final_file_id || payload.fileId,
@@ -140,7 +142,7 @@ const DriveController = {
        });
     }
     bumpVersion();
-    return { success: true };
+    return { success: true, warning: warning };
   }
 };
 

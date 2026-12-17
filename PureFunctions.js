@@ -371,25 +371,17 @@ function withRetry_(action, maxRetries = RETRY_MAX_ATTEMPTS) {
  */
 function withLock_(action, lockTimeoutMs = 60000) {
   const lock = LockService.getScriptLock();
-  let locked = false;
+  if (lock.hasLock()) return action();
   try {
     lock.waitLock(lockTimeoutMs);
-    locked = true;
-    return action();
   } catch (e) {
-    if (locked) throw e;
-    try {
-      Utilities.sleep(500);
-      lock.waitLock(10000);
-      locked = true;
-      return action();
-    } catch (_) {
-      return action();
-    }
+    Utilities.sleep(500);
+    lock.waitLock(10000);
+  }
+  try {
+    return action();
   } finally {
-    if (locked) {
-      try { lock.releaseLock(); } catch (_) {}
-    }
+    lock.releaseLock();
   }
 }
 

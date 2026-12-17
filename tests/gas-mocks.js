@@ -5,6 +5,7 @@ const path = require('path');
 const Properties = {};
 global.PropertiesService = {
   getScriptProperties: () => ({
+    getProperties: () => ({ ...Properties }),
     getProperty: (k) => Properties[k],
     setProperty: (k, v) => Properties[k] = v,
     deleteProperty: (k) => delete Properties[k]
@@ -91,6 +92,8 @@ global.HtmlService = {
 // Fake LockService
 global.LockService = {
   getScriptLock: () => ({
+    hasLock: () => false,
+    waitLock: () => {},
     tryLock: () => true,
     releaseLock: () => {}
   })
@@ -128,7 +131,7 @@ function loadGasScripts() {
   const root = path.resolve(__dirname, '..');
   const files = [
     'ConfigConstants.js', 'ConfigHelpers.js', 'PureFunctions.js', 'Validator.js', 'ParseEngine.js', 'MetadataService.js', 'SecurityHelpers.js', 'ConfigRepository.js',
-    'ConfigService.js', 'CacheHelper.js', 'DriveService.js', 'SheetHelpers.js', 'SpreadsheetService.js', 
+    'ConfigService.js', 'CacheHelper.js', 'DriveHelpers.js', 'DriveArchiveService.js', 'DriveService.js', 'SheetHelpers.js', 'SpreadsheetService.js',
     'WorkspaceSetupDriveHelpers.js', 'WorkspaceSetup.js', 'WorkspaceSetupFileSync.js', 'AuthService.js', 'SystemLogger.js', 'VersionService.js', 'AccountController.js', 'SettingsController.js',
     'WorkspaceController.js', 'TemplateController.js', 'TutorialController.js', 'SubActivityController.js', 'ArchiveController.js',
     'DriveController.js', 'Code.js'

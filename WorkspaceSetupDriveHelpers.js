@@ -84,14 +84,17 @@ function listAllChildren_(q, fields) {
     const result = withRetry_(function () {
       return Drive.Files.list({
         q: q,
-        fields: fields || 'nextPageToken, files(id, name)',
+        fields: 'incompleteSearch, ' + (fields || 'nextPageToken, files(id, name)'),
         pageSize: 1000,
         pageToken: pageToken,
         supportsAllDrives: true,
         includeItemsFromAllDrives: true
       });
     });
-    const items = result.files || [];
+    if (!result || result.incompleteSearch || !Array.isArray(result.files)) {
+      throw new Error('Daftar Google Drive belum lengkap. Ulangi sinkronisasi setelah koneksi pulih.');
+    }
+    const items = result.files;
     for (let i = 0; i < items.length; i++) files.push(items[i]);
     pageToken = result.nextPageToken;
   } while (pageToken);

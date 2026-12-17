@@ -508,6 +508,12 @@
                   Bersihkan Sekarang
                 </button>
               </div>
+            <div>
+              <button class="btn btn-sm btn-danger-outline" id="cleanup-orphaned-lainlain" ${busy ? 'disabled' : ''}>
+                ${iconSvg('trash')} Bersihkan lembar kosong
+              </button>
+              <p class="section-subtitle">Hanya lembar dan baris rekap kosong tanpa pemetaan pada tahun yang dipilih.</p>
+            </div>
             </div>
             
           </div>
@@ -1213,21 +1219,22 @@
     const btnCleanupLainLain = document.getElementById('cleanup-orphaned-lainlain');
     if (btnCleanupLainLain) {
       btnCleanupLainLain.addEventListener('click', async () => {
-        if (!await showConfirmModal('Jalankan pembersihan dan perbaikan otomatis di seluruh spreadsheet kegiatan (Kepemimpinan, Latsar, Teknis, Lain-lain)?')) return;
+        const year = state.bootstrap.selectedYear;
+        if (!year || !await showConfirmModal('Hapus lembar dan baris rekap kosong tanpa pemetaan untuk seluruh kegiatan tahun ' + year + '? Penghapusan tidak bisa dibatalkan.')) return;
         btnCleanupLainLain.disabled = true;
-        btnCleanupLainLain.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Memeriksa & Membersihkan...';
+        const original = btnCleanupLainLain.innerHTML;
+        btnCleanupLainLain.textContent = 'Memeriksa lembar...';
         try {
-          const res = await api('cleanupAllOrphanedSheets');
-          if (res && res.bootstrap) state.bootstrap = res.bootstrap;
-          else state.bootstrap = await api('getBootstrap', {});
-          const sheetMsg = (res.removedSheets && res.removedSheets.length) ? ('Menghapus ' + res.removedSheets.length + ' sheet detail sisa (' + res.removedSheets.join(', ') + '). ') : 'Seluruh sheet detail valid. ';
-          const rowMsg = 'Memperbaiki & menghapus ' + (res.removedRows || 0) + ' baris sisa Rekap.';
-          showToast('Sapu bersih & pemulihan selesai. ' + sheetMsg + rowMsg);
+          const res = await api('cleanupAllOrphanedSheets', { year });
+          invalidateViewCache();
+          if (res.bootstrap) state.bootstrap = res.bootstrap;
+          showToast('Pembersihan selesai. ' + res.removedSheets.length + ' lembar kosong dan ' + res.removedRows + ' baris rekap dihapus.');
           renderSettings();
         } catch (e) {
-          showToast(errorMessage(e));
+          showToast(errorMessage(e), true);
+        } finally {
           btnCleanupLainLain.disabled = false;
-          btnCleanupLainLain.innerHTML = `${iconSvg('sparkles')} Sapu Bersih & Perbaiki Semua Sheet`;
+          btnCleanupLainLain.innerHTML = original;
         }
       });
     }

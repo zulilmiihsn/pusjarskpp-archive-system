@@ -15,6 +15,10 @@
         const resp = await api('getHistory', { page: p, pageSize: 50 });
         rows = resp.items || [];
         meta = resp;
+        if (p === 1 && state.bootstrap) {
+          state.bootstrap.history = rows;
+          state.bootstrap.historyMeta = meta;
+        }
       } catch (error) {
         setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
         return;
@@ -117,9 +121,9 @@
         button.disabled = true;
         var delArchiveToast = showProcessToast('Menghapus arsip...', true);
         try {
-          await api('trashArchiveFile', { fileId: row.final_file_id, year: row.year });
+          const result = await api('trashArchiveFile', { fileId: row.final_file_id, year: row.year });
           if (delArchiveToast) removeToast(delArchiveToast);
-          showToast('Arsip berhasil dihapus.');
+          showToast(result.warning || 'Arsip berhasil dihapus.');
           loadBootstrap();
         } catch (e) {
           if (delArchiveToast) removeToast(delArchiveToast);

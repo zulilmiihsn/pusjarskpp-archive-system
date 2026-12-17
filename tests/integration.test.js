@@ -593,6 +593,330 @@ test('countPagesFromPdfChunk_ - /Pages tak ketemu, fallback ke /Count apa pun', 
   assert.strictEqual(countPagesFromPdfChunk_(pdf, false), 4);
 });
 
+test('Drive menolak pemeriksaan gagal atau tidak lengkap dan memeriksa semua halaman', () => {
+  const original = Drive.Files.list;
+  const folder = { getId: () => 'folder' };
+  try {
+    Drive.Files.list = () => { throw new Error('Drive unavailable'); };
+    assert.throws(() => getUniqueFileName_(folder, 'Uji.pdf'), /belum bisa diperiksa/);
+    Drive.Files.list = () => ({ files: [], incompleteSearch: true });
+    assert.throws(() => getUniqueFileName_(folder, 'Uji.pdf'), /belum lengkap/);
+    Drive.Files.list = ({ q, pageToken }) => {
+      if (q.includes('(2)')) return { files: [] };
+      if (pageToken) return { files: [{ id: 'other' }] };
+      return { files: [{ id: 'self' }], nextPageToken: 'next' };
+    };
+    assert.strictEqual(getUniqueFileName_(folder, 'Uji.pdf', 'self'), 'Uji (2).pdf');
+    Drive.Files.list = () => ({ files: [{ id: 'self' }] });
+    assert.strictEqual(getUniqueFileName_(folder, 'Uji.pdf', 'self'), 'Uji.pdf');
+  } finally {
+    Drive.Files.list = original;
+  }
+});
+
+test('Lock gagal tidak menjalankan aksi dan retry lock tidak mengulang aksi yang gagal', () => {
+  const original = LockService.getScriptLock;
+  let attempts = 0;
+  let runs = 0;
+  try {
+    LockService.getScriptLock = () => ({
+      hasLock: () => false,
+      waitLock: () => { if (++attempts !== 4) throw new Error('busy'); },
+      releaseLock: () => {}
+    });
+    const action = () => { runs++; throw new Error('write'); };
+    assert.throws(() => withLock_(action), /busy/);
+    assert.strictEqual(runs, 0);
+    assert.throws(() => withLock_(action), /write/);
+    assert.strictEqual(runs, 1);
+  } finally {
+    LockService.getScriptLock = original;
+  }
+});
+
+test('Pembersihan otomatis hanya membuang salinan baru yang terbukti tanpa log', () => {
+  const original = ConfigRepository.getArchiveLogByFileId;
+  const trashed = [];
+  const old = String(Date.now() - PENDING_COPY_TTL_MS - 1000);
+  try {
+    for (const id of ['copy', 'source', 'legacy', 'logged', 'unknown']) {
+      mockFiles[id] = { setTrashed: () => trashed.push(id) };
+      Properties[PENDING_COPY_PREFIX + id] = id === 'legacy' ? old : (id === 'source' ? 'source:' : 'copy:') + old;
+    }
+    ConfigRepository.getArchiveLogByFileId = id => {
+      if (id === 'unknown') throw new Error('offline');
+      return id === 'logged' ? { archive_id: 'A' } : null;
+    };
+    assert.strictEqual(sweepOrphanPendingCopies_(), 1);
+    assert.deepStrictEqual(trashed, ['copy']);
+    assert.ok(Properties[PENDING_COPY_PREFIX + 'unknown']);
+  } finally {
+    ConfigRepository.getArchiveLogByFileId = original;
+  }
+});
+
+test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaan diulang', () => {
+  const restore = [];
+  function stub(object, key, replacement) {
+    const original = object[key];
+    restore.push(() => { object[key] = original; });
+    object[key] = replacement;
+  }
+
+  const folderId = 'folder-archive-test';
+  const finalId = 'file-archive-test';
+  const activity = { activity_id: 'A', activity_name: 'Pelatihan' };
+  const subActivity = { sub_activity_id: 'S', folder_id: folderId };
+  const logs = [];
+  let writes = 0;
+  let trashed = 0;
+  let located = 8;
+  let failedBatch = false;
+  const file = mockFiles[finalId] = {
+    getId: () => finalId, getName: () => 'Uji.pdf', getUrl: () => 'https://example.invalid/file',
+    setName: () => {}, setTrashed: () => { trashed++; }
+  };
+  mockFiles[folderId] = { getId: () => folderId, getName: () => 'Kelas', getParents: () => ({ hasNext: () => false }) };
+  const payload = {
+    _sessionId: makeSession('user'), year: '2026', archiveId: 'ARC-TEST', finalFileId: finalId,
+    sourceFileId: 'source-archive-test', metadata: { nomor_item_arsip: '01', nomor_surat: 'UJI' }
+  };
+  try {
+    stub(global, '_resolveArchiveContext_', () => ({ activity, subActivity, year: '2026' }));
+    stub(global, 'getArchiveSpreadsheetId_', () => 'sheet');
+    stub(global, 'openSpreadsheetById_', () => ({ getId: () => 'sheet', getUrl: () => 'url' }));
+    stub(global, 'ensureDetailSheet_', () => ({ getName: () => 'Detail' }));
+    stub(global, 'findWritableDetailRow_', () => 10);
+    stub(global, 'getDetailStartColumn_', () => 1);
+    stub(global, 'writeDetailRows_', () => { writes++; if (failedBatch) throw new Error('timeout'); });
+    stub(global, 'sortDetailSheetByNomorItemArsip_', () => {});
+    stub(global, 'locateDetailRowByUrl_', () => located);
+    stub(SpreadsheetApp, 'flush', () => {});
+    stub(SpreadsheetService, 'listExistingItemNumbers', () => []);
+    stub(SpreadsheetService, 'getNextItemNumber', () => '01');
+    stub(SpreadsheetService, 'updateRekapSummary', () => { throw new Error('rekap offline'); });
+    stub(DriveService, 'fileToDto', () => ({ id: finalId }));
+    stub(DriveService, 'copyToFinalFolder', () => file);
+    stub(ConfigRepository, 'appendArchiveLog', log => logs.push(log));
+    stub(CacheHelper, 'invalidate', () => {});
+
+    _recordPendingCopy_(finalId, payload.sourceFileId);
+    const saved = ArchiveController.archiveStep_writeAndLog(payload);
+    assert.strictEqual(saved.status, STATUS.COMPLETED);
+    assert.match(saved.warning, /Rekap belum/);
+    assert.strictEqual(logs[0].spreadsheet_row_number, 8);
+    assert.strictEqual(logs[0].status, STATUS.COMPLETED);
+    assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), /tidak terdaftar/);
+    assert.strictEqual(writes, 1);
+    assert.strictEqual(trashed, 0);
+
+    failedBatch = true;
+    const legacy = ArchiveController._processArchiveInLock(payload, activity, subActivity, payload.metadata, file, {
+      archiveId: 'ARC-LEGACY', year: '2026', sourceFileId: finalId, createdBy: 'user'
+    });
+    assert.match(legacy.logWarning, /Detail sudah tercatat/);
+    assert.match(legacy.logWarning, /Rekap belum/);
+    assert.strictEqual(logs[1].status, STATUS.COMPLETED);
+    assert.strictEqual(writes, 2);
+
+    located = 0;
+    _recordPendingCopy_(finalId, payload.sourceFileId);
+    assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), { errorCode: 'ARCHIVE_WRITE_UNCERTAIN' });
+    assert.strictEqual(writes, 3);
+    assert.strictEqual(trashed, 0);
+    assert.strictEqual(Properties[PENDING_COPY_PREFIX + finalId], undefined);
+
+    stub(global, 'findWritableDetailRow_', () => { throw new Error('preflight'); });
+    _recordPendingCopy_(finalId, finalId);
+    assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), /preflight/);
+    assert.strictEqual(trashed, 0);
+    _recordPendingCopy_(finalId, payload.sourceFileId);
+    assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), /preflight/);
+    assert.strictEqual(trashed, 1);
+  } finally {
+    restore.reverse().forEach(fn => fn());
+  }
+});
+
+test('Penghapusan arsip menjaga file sumber terpisah dan tetap memperbarui log saat rekap gagal', () => {
+  const original = [ConfigRepository.getArchiveLog, ConfigRepository.decrementArchiveLogRows,
+    ConfigRepository.deleteArchiveLog, CacheHelper.getConfig, CacheHelper.invalidate,
+    SpreadsheetService.deleteArchiveRowAndReorder, SpreadsheetService.updateRekapSummary];
+  const changes = [];
+  try {
+    ConfigRepository.getArchiveLog = () => ({
+      final_file_id: 'final', source_file_id: 'source', activity_id: 'A', sub_activity_id: 'S'
+    });
+    ConfigRepository.decrementArchiveLogRows = (_, row) => changes.push(row);
+    ConfigRepository.deleteArchiveLog = id => changes.push(id);
+    CacheHelper.getConfig = () => ({
+      activities: [{ activity_id: 'A' }], subActivities: [{ activity_id: 'A', sub_activity_id: 'S' }]
+    });
+    CacheHelper.invalidate = () => {};
+    SpreadsheetService.deleteArchiveRowAndReorder = () => 9;
+    SpreadsheetService.updateRekapSummary = () => null;
+    mockFiles.final = { setTrashed: () => changes.push('final') };
+    mockFiles.source = { setTrashed: () => changes.push('source') };
+    const result = ArchiveController._deleteArchiveCore_({ archiveId: 'ARC-TEST', year: '2026' });
+    assert.match(result.warning, /Rekap belum/);
+    assert.deepStrictEqual(changes, [9, 'ARC-TEST', 'final']);
+  } finally {
+    [ConfigRepository.getArchiveLog, ConfigRepository.decrementArchiveLogRows,
+      ConfigRepository.deleteArchiveLog, CacheHelper.getConfig, CacheHelper.invalidate,
+      SpreadsheetService.deleteArchiveRowAndReorder, SpreadsheetService.updateRekapSummary] = original;
+  }
+});
+
+test('Sinkronisasi menjaga folder aktif saat listing Drive terlambat atau tidak lengkap', () => {
+  const list = Drive.Files.list;
+  const lookup = DriveApp.getFolderById;
+  const original = ConfigRepository.deactivateSubActivityRows;
+  const mark = SpreadsheetService.markRekapSubActivityInactive;
+  try {
+    Drive.Files.list = ({ fields }) => {
+      assert.ok(fields.includes('incompleteSearch'));
+      return { incompleteSearch: true, files: [] };
+    };
+    assert.throws(() => listAllChildren_('trashed = false'), /belum lengkap/);
+    const folder = (id, parent) => ({
+      getId: () => id, isTrashed: () => id === 'trash',
+      getParents() {
+        let current = parent;
+        return { hasNext: () => !!current, next: () => { const p = current; current = null; return p; } };
+      }
+    });
+    DriveApp.getFolderById = id => {
+      if (id === 'offline') throw new Error('Drive offline');
+      return folder(id, folder('group', folder('root')));
+    };
+    const subs = ['live', 'nested', 'offline', 'trash'].map(folder_id => ({ folder_id, is_active: true }));
+    const removed = [];
+    ConfigRepository.deactivateSubActivityRows = (year, activityId, ids) => removed.push(...ids);
+    SpreadsheetService.markRekapSubActivityInactive = () => {};
+    _syncDeactivateMissing_('2026', { target_folder_id: 'root' }, subs, ['live']);
+    assert.deepStrictEqual(removed, ['trash']);
+  } finally {
+    Drive.Files.list = list;
+    DriveApp.getFolderById = lookup;
+    ConfigRepository.deactivateSubActivityRows = original;
+    SpreadsheetService.markRekapSubActivityInactive = mark;
+  }
+});
+
+test('cleanupAllOrphanedSheets hanya hapus sheet yatim kosong dan jaga sheet aktif/berisi data', () => {
+  const original = [CacheHelper.getConfig, CacheHelper.invalidate, ConfigRepository.getSubActivitiesForSync, SpreadsheetApp.openById];
+  const deleted = [];
+  const removedRows = [];
+  let reconciled = 0;
+  const reconcile = SpreadsheetService.reconcileRekapSubActivities;
+  let mockSs = null;
+  const makeMockSheet = (name, hasData) => ({
+    getName: () => name,
+    getParent: () => mockSs,
+    getLastRow: () => name === REKAP_SHEET_NAME ? 14 : hasData ? 10 : 0,
+    getLastColumn: () => name === REKAP_SHEET_NAME || hasData ? 14 : 0,
+    getMaxRows: () => 20,
+    getMaxColumns: () => 16,
+    getImages: () => name === 'Gambar' ? [{}] : [],
+    getCharts: () => [],
+    getDrawings: () => [],
+    deleteRow: row => removedRows.push(row),
+    getRange: (r, c, nr, nc) => ({
+      isBlank: () => !hasData,
+      getValues: () => {
+        if (name === REKAP_SHEET_NAME && r === REKAP_DATA_START_ROW && nc === 16) {
+          const values = Array.from({ length: nr }, () => new Array(nc).fill(''));
+          values[0][15] = 0;
+          values[1][15] = false;
+          values[2][15] = 'nonaktif';
+          return values;
+        }
+        if (r === DETAIL_HEADER_ROW) return [['', 'No Berkas', 'Nomor Item', 'Kode', 'Uraian Informasi Item', 'Tanggal', 'Tingkat', 'Jumlah', 'Satuan', 'Cabinet', 'Laci', 'Folder', 'Akses', 'Lokasi Simpan']];
+        if (!hasData) return Array.from({ length: nr || 1 }, () => new Array(nc || 14).fill(''));
+        return [new Array(nc || 14).fill('').map((_, idx) => idx === 6 ? 'Surat Penting' : '')];
+      },
+      getDisplayValue: () => '',
+      getDisplayValues: () => Array.from({ length: nr || 1 }, () => new Array(nc || 14).fill('')),
+      getNotes: () => Array.from({ length: nr || 1 }, (_, i) => new Array(nc || 14).fill(
+        name === 'Catatan' || (name === REKAP_SHEET_NAME && nc === 16 && r + i === 11) ? 'Catatan penting' : ''
+      )),
+      getFormulas: () => Array.from({ length: nr || 1 }, (_, i) => new Array(nc || 14).fill(
+        name === REKAP_SHEET_NAME && nc === 16 && r + i === 12 ? '=IF(TRUE,"","")' : ''
+      ))
+    })
+  });
+  try {
+    const sheets = [
+      makeMockSheet(REKAP_SHEET_NAME, false),
+      makeMockSheet('Sheet Aktif', false),
+      makeMockSheet('Sheet Yatim Berisi', true),
+      makeMockSheet('Catatan', false),
+      makeMockSheet('Gambar', false),
+      makeMockSheet('Sheet Manual', false),
+      makeMockSheet('Sheet Yatim Kosong', false)
+    ];
+    mockSs = {
+      getId: () => 'ss-clean-1',
+      getSheets: () => sheets,
+      getSheetByName: n => sheets.find(s => s.getName() === n) || null,
+      deleteSheet: s => {
+        deleted.push(s.getName());
+        const idx = sheets.indexOf(s);
+        if (idx >= 0) sheets.splice(idx, 1);
+      }
+    };
+    CacheHelper.getConfig = () => ({ activities: [{ activity_id: 'lain_lain', spreadsheet_file_id: 'ss-clean-1' }] });
+    CacheHelper.invalidate = () => {};
+    SpreadsheetService.reconcileRekapSubActivities = (activity, subs) => {
+      assert.strictEqual(activity.activity_id, 'lain_lain');
+      assert.strictEqual(subs.length, 1);
+      reconciled++;
+    };
+    ConfigRepository.getSubActivitiesForSync = (year, activityId) => {
+      assert.strictEqual(activityId, 'lain_lain');
+      return [
+        { activity_id: 'lain_lain', sub_activity_id: 'sub2', target_sheet_name: 'Sheet Manual', is_active: 'FALSE', inactive_reason: SUB_ACTIVITY_INACTIVE_REASON.MANUAL, rekap_row_number: 13 },
+        { activity_id: 'lain_lain', sub_activity_id: 'sub1', target_sheet_name: 'Sheet Aktif', is_active: 'TRUE', spreadsheet_file_id: 'ss-clean-1' }
+      ];
+    };
+    SpreadsheetApp.openById = () => mockSs;
+
+    const res = SpreadsheetService.cleanupAllOrphanedSheets('2026');
+    assert.strictEqual(res.success, true);
+    assert.deepStrictEqual(res.removedSheets, ['Sheet Yatim Kosong']);
+    assert.strictEqual(res.skippedNonEmptySheets, 3);
+    assert.deepStrictEqual(removedRows, [14]);
+    assert.strictEqual(res.removedRows, 1);
+    assert.strictEqual(reconciled, 1);
+    assert.deepStrictEqual(deleted, ['Sheet Yatim Kosong']);
+  } finally {
+    SpreadsheetService.reconcileRekapSubActivities = reconcile;
+    [CacheHelper.getConfig, CacheHelper.invalidate, ConfigRepository.getSubActivitiesForSync, SpreadsheetApp.openById] = original;
+  }
+});
+
+test('WorkspaceController.resetWorkspace mencatat audit sebelum menghapus config', () => {
+  const order = [];
+  const origAudit = global.auditAction_;
+  const origReset = SettingsController.resetWorkspace;
+  const origBump = global.bumpVersion;
+  const origAdmin = global.requireAdmin_;
+  try {
+    global.requireAdmin_ = () => ({ username: 'admin', displayName: 'Admin', role: 'admin' });
+    global.auditAction_ = (_, action) => order.push('audit:' + action);
+    SettingsController.resetWorkspace = () => { order.push('reset'); return { success: true, removed: 2 }; };
+    global.bumpVersion = () => order.push('bump');
+    const r = WorkspaceController.resetWorkspace({ _sessionId: 'ok' });
+    assert.strictEqual(r.success, true);
+    assert.deepStrictEqual(order, ['audit:WORKSPACE_RESET', 'reset', 'bump']);
+  } finally {
+    global.auditAction_ = origAudit;
+    SettingsController.resetWorkspace = origReset;
+    global.bumpVersion = origBump;
+    global.requireAdmin_ = origAdmin;
+  }
+});
+
 console.log(`\nIntegration Tests Finished: ${passed} passed, ${failed} failed.`);
 if (failed > 0) {
   process.exit(1);

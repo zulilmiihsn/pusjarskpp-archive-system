@@ -1976,6 +1976,10 @@
       }
     }
     var errMsg = errorMessage(error);
+    if (error && error.code === 'ARCHIVE_WRITE_UNCERTAIN') {
+      showToast(errMsg, true);
+      return;
+    }
     var toastEl = showToast(errMsg + ' \u2014 Klik Untuk pulihkan', true);
     if (!toastEl) return;
     toastEl.style.cursor = 'pointer';
@@ -2043,6 +2047,10 @@
         }
 
         try { localStorage.removeItem(snap.restoreKey); } catch (e) {}
+        if (state.bootstrap) {
+          state.bootstrap.history = null;
+          state.bootstrap.historyMeta = null;
+        }
         // Optimistic: suntik item baru ke folder arsip supaya langsung tampil saat
         // kembali, tanpa menunggu Drive.Files.list terindeks (eventual consistency).
         // Hanya untuk arsip baru — edit memakai file id yang sudah ada.

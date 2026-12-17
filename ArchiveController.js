@@ -269,11 +269,11 @@ const ArchiveController = {
          throw new Error('Konfigurasi kegiatan/sub-kegiatan arsip tidak ditemukan.');
       }
 
-      const detailDeleteSuccess = true;
+      let rekapWarning = '';
       if (log.spreadsheet_row_number || log.final_file_id) {
          const actualDeletedRow = SpreadsheetService.deleteArchiveRowAndReorder(activity, subActivity, Number(log.spreadsheet_row_number) || 0, log.final_file_id);
          if (actualDeletedRow) {
-             SpreadsheetService.updateRekapSummary(activity, subActivity, {});
+             rekapWarning = refreshArchiveRekap_(activity, subActivity, {}).warning;
              ConfigRepository.decrementArchiveLogRows(log.spreadsheet_file_id, actualDeletedRow);
          } else {
              // If we couldn't delete from the sheet (e.g. out of bounds and fileId not found), it might already be gone.
@@ -283,15 +283,13 @@ const ArchiveController = {
 
       ConfigRepository.deleteArchiveLog(payload.archiveId);
 
+      // Hapus hanya target arsip. File sumber terpisah tetap milik pengunggah.
       if (log.final_file_id) {
          try { DriveApp.getFileById(log.final_file_id).setTrashed(true); } catch(e) { console.warn('deleteArchive: failed to trash final file ' + log.final_file_id + ': ' + e.message); }
       }
-      if (log.source_file_id) {
-         try { DriveApp.getFileById(log.source_file_id).setTrashed(true); } catch(e) { console.warn('deleteArchive: failed to trash source file ' + log.source_file_id + ': ' + e.message); }
-      }
 
       CacheHelper.invalidate(year);
-      return { success: true };
+      return { success: true, warning: rekapWarning };
     }, 30000);
   },
 
@@ -344,17 +342,19 @@ const ArchiveController = {
 
       // Kompensasi partial-failure: file salinan sudah dibuat di Drive. Bila penulisan
       // baris/rekap gagal, buang salinan itu agar tidak jadi file yatim tanpa baris.
-      let writeResult, rekapResult;
+      // Jika detail mungkin sudah tersimpan, pertahankan file meskipun rekap gagal.
+      let writeResult;
       try {
         writeResult = SpreadsheetService.appendArchiveRow(activity, subActivity, metadata);
-        SpreadsheetApp.flush();
-        rekapResult = SpreadsheetService.updateRekapSummary(activity, subActivity, metadata);
       } catch (sheetError) {
+        if (sheetError.errorCode === 'ARCHIVE_WRITE_UNCERTAIN' || finalFile.getId() === sourceFile.getId()) throw sheetError;
         try { finalFile.setTrashed(true); } catch (cleanupError) {
           console.warn('finalizeArchive: gagal membersihkan file salinan yatim: ' + cleanupError.message);
         }
         throw sheetError;
       }
+
+      const rekap = refreshArchiveRekap_(activity, subActivity, metadata);
 
       // Catat log penyelesaian DI DALAM lock yang sama dengan penulisan baris.
       // Kalau ditulis setelah lock dilepas, ada celah crash: file + baris sheet
@@ -372,10 +372,10 @@ const ArchiveController = {
       return {
         finalFile: finalFile,
         writeResult: writeResult,
-        rekapResult: rekapResult,
+        rekapResult: rekap.result,
         metadata: metadata,
         targetFolder: targetFolderInfo,
-        logWarning: logWarning
+        logWarning: [writeResult.warning, rekap.warning, logWarning].filter(Boolean).join(' ')
       };
     }, 30000);
   },
@@ -432,26 +432,30 @@ const ArchiveController = {
       });
       logWarning = result.logWarning || '';
     } catch (error) {
-      ConfigRepository.appendArchiveLog({
-        archive_id: archiveId,
-        year: year,
-        activity_id: activity.activity_id,
-        sub_activity_id: subActivity.sub_activity_id,
-        source_file_id: sourceFile.getId(),
-        final_file_id: '',
-        final_file_name: '',
-        target_folder_id: payload.targetFolderId || subActivity.folder_id || '',
-        target_folder_name: '',
-        target_folder_path: '',
-        spreadsheet_file_id: '',
-        spreadsheet_row_number: '',
-        status: STATUS.FAILED,
-        created_at: new Date().toISOString(),
-        created_by: archiveCreatedBy,
-        error_message: error.message || String(error),
-        metadata_json: JSON.stringify({ failedPayload: payload.metadata || {}, sourceFileName: sourceFile.getName() })
-      });
-      CacheHelper.invalidate(year);
+      try {
+        ConfigRepository.appendArchiveLog({
+          archive_id: archiveId,
+          year: year,
+          activity_id: activity.activity_id,
+          sub_activity_id: subActivity.sub_activity_id,
+          source_file_id: sourceFile.getId(),
+          final_file_id: '',
+          final_file_name: '',
+          target_folder_id: payload.targetFolderId || subActivity.folder_id || '',
+          target_folder_name: '',
+          target_folder_path: '',
+          spreadsheet_file_id: '',
+          spreadsheet_row_number: '',
+          status: STATUS.FAILED,
+          created_at: new Date().toISOString(),
+          created_by: archiveCreatedBy,
+          error_message: error.message || String(error),
+          metadata_json: JSON.stringify({ failedPayload: payload.metadata || {}, sourceFileName: sourceFile.getName() })
+        });
+        CacheHelper.invalidate(year);
+      } catch (logError) {
+        console.warn('Pencatatan kegagalan arsip tertunda: ' + logError.message);
+      }
       throw error;
     }
 
@@ -531,7 +535,7 @@ const ArchiveController = {
 
     // Tandai salinan ini "pending": bila step 3 (writeAndLog) tak pernah dipanggil
     // (klien kabur), sweeper maintenance akan menyapunya supaya tak jadi yatim (B7).
-    _recordPendingCopy_(finalFile.getId());
+    _recordPendingCopy_(finalFile.getId(), sourceFile.getId());
 
     return {
       finalFileId: finalFile.getId(),
@@ -560,9 +564,17 @@ const ArchiveController = {
     metadata._nomor_item_arsip_mode = autoItemNumber ? 'AUTO' : 'MANUAL';
 
     let result;
+    let claimed = false;
+    let disposable = false;
     let logWarning = '';
     try {
       result = withLock_(function () {
+        // Konsumsi penanda di dalam lock sebelum menulis. Permintaan ganda tidak boleh
+        // menyimpan atau membersihkan file yang sudah diproses permintaan pertama.
+        const marker = _requirePendingCopy_(payload.finalFileId);
+        PropertiesService.getScriptProperties().deleteProperty(PENDING_COPY_PREFIX + finalFile.getId());
+        claimed = true;
+        disposable = marker.startsWith('copy:');
         const previewItemNumber = metadata.nomor_item_arsip;
         if (autoItemNumber) {
           metadata.nomor_item_arsip = SpreadsheetService.getNextItemNumber(activity, subActivity);
@@ -572,7 +584,10 @@ const ArchiveController = {
         }
 
         Object.assign(metadata, buildArchiveLocationMetadata_(activity, subActivity));
-        const expectedFileName = MetadataService.buildFinalFileName(metadata, finalFile.getName());
+        const targetFolderId = payload.targetFolderId || subActivity.folder_id;
+        const targetFolder = DriveApp.getFolderById(cleanId_(targetFolderId));
+        const requestedName = MetadataService.buildFinalFileName(metadata, finalFile.getName());
+        const expectedFileName = getUniqueFileName_(targetFolder, requestedName, finalFile.getId());
 
         // Nomor AUTO adalah preview sampai lock didapat. Jika antrean bergeser,
         // nama file wajib mengikuti nomor final sebelum spreadsheet ditulis.
@@ -590,23 +605,13 @@ const ArchiveController = {
         metadata.lokasi_simpan = finalFile.getName();
         metadata._lokasi_simpan_url = finalFile.getUrl();
 
-        const targetFolderId = payload.targetFolderId || subActivity.folder_id;
-        const targetFolder = DriveApp.getFolderById(cleanId_(targetFolderId));
         const targetFolderInfo = getArchiveTargetFolderInfo_(targetFolder);
 
-        let writeResult, rekapResult;
-        try {
-          writeResult = SpreadsheetService.appendArchiveRow(activity, subActivity, metadata);
-          SpreadsheetApp.flush();
-          rekapResult = SpreadsheetService.updateRekapSummary(activity, subActivity, metadata);
-        } catch (sheetError) {
-          // Rollback: trash file salinan yang sudah dibuat di step 2.
-          try { finalFile.setTrashed(true); } catch (cleanupError) {
-            console.warn('archiveStep_writeAndLog: gagal membersihkan file salinan yatim: ' + cleanupError.message);
-          }
-          throw sheetError;
-        }
-
+        // Rollback: trash file salinan yang sudah dibuat di step 2.
+        // Hanya satu penangan kesalahan di bawah yang boleh membuang salinan.
+        const writeResult = SpreadsheetService.appendArchiveRow(activity, subActivity, metadata);
+        disposable = false;
+        const rekap = refreshArchiveRekap_(activity, subActivity, metadata);
         const _logWarning = ArchiveController._logArchiveCompletion(
           payload.archiveId, year, activity, subActivity,
           payload.sourceFileId, finalFile, writeResult, createdBy,
@@ -616,33 +621,40 @@ const ArchiveController = {
         return {
           finalFile: finalFile,
           writeResult: writeResult,
-          rekapResult: rekapResult,
+          rekapResult: rekap.result,
           metadata: metadata,
           targetFolder: targetFolderInfo,
-          logWarning: _logWarning
+          logWarning: [writeResult.warning, rekap.warning, _logWarning].filter(Boolean).join(' ')
         };
       }, 30000);
       logWarning = result.logWarning || '';
-      _clearPendingCopy_(payload.finalFileId); // sukses: salinan kini ter-log, bukan yatim
+      // sukses: salinan kini ter-log, bukan yatim
     } catch (error) {
-      ConfigRepository.appendArchiveLog({
-        archive_id: payload.archiveId, year: year,
-        activity_id: activity.activity_id, sub_activity_id: subActivity.sub_activity_id,
-        source_file_id: payload.sourceFileId, final_file_id: payload.finalFileId,
-        final_file_name: finalFile.getName(),
-        target_folder_id: payload.targetFolderId || subActivity.folder_id || '',
-        target_folder_name: '', target_folder_path: '',
-        spreadsheet_file_id: '', spreadsheet_row_number: '',
-        status: STATUS.FAILED, created_at: new Date().toISOString(),
-        created_by: createdBy, error_message: error.message || String(error),
-        metadata_json: JSON.stringify({ failedPayload: metadata })
-      });
+      if (!claimed) throw error;
       // Rollback: trash file dari step 2.
-      try { finalFile.setTrashed(true); } catch (cleanupErr) {
-        console.warn('archiveStep_writeAndLog: rollback trash gagal: ' + cleanupErr.message);
+      if (disposable && error.errorCode !== 'ARCHIVE_WRITE_UNCERTAIN') {
+        try { finalFile.setTrashed(true); } catch (cleanupErr) {
+          console.warn('archiveStep_writeAndLog: rollback trash gagal: ' + cleanupErr.message);
+        }
+        // sudah di-trash di atas; lepas penanda dilakukan sebelum penulisan detail.
       }
-      _clearPendingCopy_(payload.finalFileId); // sudah di-trash di atas; lepas penanda
-      CacheHelper.invalidate(year);
+      try {
+        ConfigRepository.appendArchiveLog({
+          archive_id: payload.archiveId, year: year,
+          activity_id: activity.activity_id, sub_activity_id: subActivity.sub_activity_id,
+          source_file_id: payload.sourceFileId, final_file_id: payload.finalFileId,
+          final_file_name: finalFile.getName(),
+          target_folder_id: payload.targetFolderId || subActivity.folder_id || '',
+          target_folder_name: '', target_folder_path: '',
+          spreadsheet_file_id: '', spreadsheet_row_number: '',
+          status: STATUS.FAILED, created_at: new Date().toISOString(),
+          created_by: createdBy, error_message: error.message || String(error),
+          metadata_json: JSON.stringify({ failedPayload: metadata })
+        });
+        CacheHelper.invalidate(year);
+      } catch (logError) {
+        console.warn('Pencatatan kegagalan arsip tertunda: ' + logError.message);
+      }
       throw error;
     }
 
@@ -828,7 +840,6 @@ const ArchiveController = {
         } else if (freshLog.spreadsheet_row_number) {
           SpreadsheetService.updateArchiveRow(activity, subActivity, parseInt(freshLog.spreadsheet_row_number, 10), metadata);
         }
-        SpreadsheetService.updateRekapSummary(activity, subActivity, metadata);
       } catch (sheetError) {
         if (renamedFile) {
           try { renamedFile.setName(previousFileName); } catch (restoreError) {
@@ -838,6 +849,7 @@ const ArchiveController = {
         throw sheetError;
       }
 
+      const rekap = refreshArchiveRekap_(activity, subActivity, metadata);
       let newMetadataJson = freshLog.metadata_json;
       try {
         const draftStateObj = JSON.parse(freshLog.metadata_json);
@@ -880,7 +892,7 @@ const ArchiveController = {
         status: STATUS.COMPLETED,
         finalFile: finalFileDto || { id: log.final_file_id, name: finalFileName },
         metadata: metadata,
-        warning: editWarning
+        warning: [rekap.warning, editWarning].filter(Boolean).join(' ')
       };
     }, 30000);
   },
@@ -1432,16 +1444,16 @@ function normalizeFileLookupName_(value) {
 // tak pernah dipanggil (klien kabur), salinan jadi yatim: tanpa baris log, tanpa
 // pembersih. Kita catat penanda ringan di ScriptProperties saat copy, dilepas saat
 // step 3 selesai (sukses/gagal). Sweeper maintenance menyapu penanda yang basi.
+// Sebelum penulisan detail, penanda kini diambil di dalam lock agar file yang
+// mungkin sudah tercatat tidak ikut dibuang jika eksekusi berhenti mendadak.
 const PENDING_COPY_TTL_MS = 60 * 60 * 1000; // 1 jam: jauh di atas durasi finalize normal
 const PENDING_COPY_PREFIX = 'pendcopy_';
 
-function _recordPendingCopy_(fileId) {
+// Hanya salinan baru yang boleh disapu. File Inbox dapat dipindahkan tanpa disalin.
+function _recordPendingCopy_(fileId, sourceFileId) {
   if (!fileId) return;
-  try {
-    PropertiesService.getScriptProperties().setProperty(PENDING_COPY_PREFIX + fileId, String(Date.now()));
-  } catch (e) {
-    console.warn('_recordPendingCopy_ gagal: ' + e.message);
-  }
+  const kind = sourceFileId && fileId !== sourceFileId ? 'copy:' : 'source:';
+  PropertiesService.getScriptProperties().setProperty(PENDING_COPY_PREFIX + fileId, kind + Date.now());
 }
 
 function _requirePendingCopy_(fileId) {
@@ -1451,16 +1463,7 @@ function _requirePendingCopy_(fileId) {
   if (!marker) {
     throw accessDeniedError_('FINAL_COPY_TOKEN', 'Salinan final tidak terdaftar sebagai hasil proses arsip.');
   }
-  return id;
-}
-
-function _clearPendingCopy_(fileId) {
-  if (!fileId) return;
-  try {
-    PropertiesService.getScriptProperties().deleteProperty(PENDING_COPY_PREFIX + cleanId_(fileId));
-  } catch (e) {
-    console.warn('_clearPendingCopy_ gagal: ' + e.message);
-  }
+  return marker;
 }
 
 // Sapu salinan yatim: penanda lebih tua dari TTL yang file-nya BELUM ter-log (step 3
@@ -1473,19 +1476,25 @@ function sweepOrphanPendingCopies_() {
   let swept = 0;
   Object.keys(all).forEach(function (key) {
     if (key.indexOf(PENDING_COPY_PREFIX) !== 0) return;
-    const ts = Number(all[key]) || 0;
+    const marker = all[key];
+    const ts = Number(marker.split(':').pop()) || 0;
     if (now - ts < PENDING_COPY_TTL_MS) return; // masih baru, biarkan
     const fileId = key.substring(PENDING_COPY_PREFIX.length);
     try {
-      const logged = ConfigRepository.getArchiveLogByFileId(fileId);
-      if (!logged || !logged.archive_id) {
-        try { DriveApp.getFileById(fileId).setTrashed(true); swept++; }
-        catch (trashErr) { console.warn('sweepOrphanPendingCopies_: trash gagal ' + fileId + ': ' + trashErr.message); }
-      }
+      withLock_(function () {
+        if (props.getProperty(key) !== marker) return;
+        // Penanda lama hanya berisi waktu sehingga asal file tidak dapat dipastikan.
+        if (marker.startsWith('copy:') && ts > 0) {
+          const logged = ConfigRepository.getArchiveLogByFileId(fileId);
+          if (!logged || !logged.archive_id) {
+            DriveApp.getFileById(fileId).setTrashed(true);
+            swept++;
+          }
+        }
+        props.deleteProperty(key);
+      });
     } catch (e) {
-      console.warn('sweepOrphanPendingCopies_: cek log gagal ' + fileId + ': ' + e.message);
-    } finally {
-      props.deleteProperty(key);
+      console.warn('sweepOrphanPendingCopies_: pembersihan ditunda: ' + e.message);
     }
   });
   return swept;

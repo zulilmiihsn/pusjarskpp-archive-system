@@ -79,23 +79,23 @@ function buildArchiveDocumentShortcutError_(error, target) {
   return new Error('Gagal membuat link dokumen: Google Drive menolak pembuatan shortcut. Detail: ' + message);
 }
 
-function getUniqueFileName_(folder, requestedName) {
+function getUniqueFileName_(folder, requestedName, excludeFileId) {
   const cleanName = String(requestedName || 'Dokumen Arsip.pdf').trim() || 'Dokumen Arsip.pdf';
-  if (!fileNameExistsInFolder_(folder, cleanName)) return cleanName;
+  if (!fileNameExistsInFolder_(folder, cleanName, excludeFileId)) return cleanName;
 
   const match = cleanName.match(/^(.*?)(\.[^.]+)?$/);
   const base = (match && match[1] ? match[1] : cleanName).trim();
   const ext = match && match[2] ? match[2] : '';
   let counter = 2;
   let candidate = base + ' (' + counter + ')' + ext;
-  while (fileNameExistsInFolder_(folder, candidate)) {
+  while (fileNameExistsInFolder_(folder, candidate, excludeFileId)) {
     counter++;
     candidate = base + ' (' + counter + ')' + ext;
   }
   return candidate;
 }
 
-function fileNameExistsInFolder_(folder, name) {
+function fileNameExistsInFolder_(folder, name, excludeFileId) {
   const folderId = folder.getId();
   let pageToken = null;
   do {
@@ -103,16 +103,20 @@ function fileNameExistsInFolder_(folder, name) {
     try {
       result = Drive.Files.list({
         q: "'" + folderId + "' in parents and name = '" + name.replace(/'/g, "\\'") + "' and trashed = false",
-        fields: "nextPageToken, files(id)",
+        fields: "nextPageToken, incompleteSearch, files(id)",
         pageSize: 10,
         pageToken: pageToken,
         supportsAllDrives: true,
         includeItemsFromAllDrives: true
       });
     } catch (e) {
-      break;
+      console.warn('fileNameExistsInFolder_: ' + e.message);
+      throw new Error('Nama file belum bisa diperiksa di Google Drive. Coba lagi nanti.');
     }
-    if (result.files && result.files.length > 0) return true;
+    if (!result || result.incompleteSearch || !Array.isArray(result.files)) {
+      throw new Error('Hasil pemeriksaan nama file di Google Drive belum lengkap. Coba lagi nanti.');
+    }
+    if (result.files.some(function (file) { return !excludeFileId || file.id !== excludeFileId; })) return true;
     pageToken = result.nextPageToken;
   } while (pageToken);
   return false;

@@ -60,9 +60,10 @@ const WorkspaceController = {
   resetWorkspace: function (payload) {
     SystemLogger.error('WORKSPACE_RESET', 'Workspace completely reset by admin', {});
     const actor = requireAdmin_(payload);
+    // Catat audit SEBELUM reset menghapus CONFIG_SPREADSHEET_ID agar entri tersimpan di sheet audit.
+    auditAction_(actor, 'WORKSPACE_RESET', { message: 'Mereset ruang kerja' });
     const r = SettingsController.resetWorkspace();
     bumpVersion();
-    auditAction_(actor, 'WORKSPACE_RESET', { message: 'Mereset ruang kerja' + (r && typeof r.removed === 'number' ? ' (' + r.removed + ' file)' : '') });
     return r;
   }
 };

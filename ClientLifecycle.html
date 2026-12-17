@@ -19,9 +19,8 @@
 
   function startVersionTracker() {
     stopVersionTracker();
-    getVersionAsync();
-    _versionTracker.intervalId = setInterval(getVersionAsync, VERSION_POLL_INTERVAL_MS);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    onVisibilityChange();
     setupModalObserver();
   }
 
@@ -110,6 +109,7 @@
      - source='stale-revalidated': cache was stale (>30s), returned cached, refetched in background
   */
   async function getCachedOrFetch(viewName, params, fetchFn) {
+    const key = cacheKey(viewName, params);
     const entry = getCachedView(viewName, params);
     const currentVersion = getCurrentDataVersion();
     const versionOk = isCacheVersionValid(entry, currentVersion);
@@ -118,6 +118,20 @@
     // Langsung gunakan cache tanpa memanggil server di latar belakang.
     if (entry && versionOk && isCacheFresh(entry)) {
       return { data: entry.data, source: 'cache' };
+    }
+
+    function load() {
+      const pending = Promise.resolve().then(fetchFn).then(data => {
+        // Respons lama tidak boleh mengisi cache sesudah logout atau invalidasi.
+        if (_inflightFetches[key] === pending && currentVersion === getCurrentDataVersion()) {
+          setCachedView(viewName, params, data, currentVersion);
+        }
+        return data;
+      }).finally(() => {
+        if (_inflightFetches[key] === pending) delete _inflightFetches[key];
+      });
+      _inflightFetches[key] = pending;
+      return pending;
     }
 
     // Kasus 2: Cache ada (baik stale, atau versinya sudah tidak valid).
@@ -130,35 +144,21 @@
       const isAccumulatedFolder = viewName === 'archive_folder'
         && entry.data && Array.isArray(entry.data.files)
         && entry.data.files.length > ((params && params.pageSize) ? params.pageSize : 0);
-      if (!isAccumulatedFolder && !hasInflightFetch(viewName, params)) {
-        setInflightFetch(viewName, params);
-        fetchFn()
-          .then(function (data) {
-            setCachedView(viewName, params, data, getCurrentDataVersion());
-            if (state.view === viewName && paramsMatchCurrent(viewName, params)) {
-              rerenderCurrentView(viewName);
-            }
-          })
-          .catch(function () { /* silent — tetap pertahankan data lama */ })
-          .finally(function () { clearInflightFetch(viewName, params); });
+      if (!isAccumulatedFolder && !_inflightFetches[key]) {
+        load().then(data => {
+          const cached = getCachedView(viewName, params);
+          if (cached && cached.data === data && state.view === viewName && paramsMatchCurrent(viewName, params)) {
+            rerenderCurrentView(viewName);
+          }
+        }).catch(function () { /* silent — tetap pertahankan data lama */ });
       }
       return { data: entry.data, source: 'stale-revalidated' };
     }
 
     // Kasus 3: Tidak ada cache sama sekali (kunjungan pertama kali).
     // Jalankan fetch sinkron di foreground (pengguna melihat spinner pemuatan).
-    if (hasInflightFetch(viewName, params)) {
-      const inflight = getCachedView(viewName, params);
-      if (inflight) return { data: inflight.data, source: 'cache' };
-    }
-    setInflightFetch(viewName, params);
-    try {
-      const data = await fetchFn();
-      setCachedView(viewName, params, data, getCurrentDataVersion());
-      return { data: data, source: 'fresh' };
-    } finally {
-      clearInflightFetch(viewName, params);
-    }
+    const data = await (_inflightFetches[key] || load());
+    return { data: data, source: 'fresh' };
   }
 
 </script>
