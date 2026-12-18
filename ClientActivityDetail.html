@@ -238,7 +238,12 @@
         if (e.target.closest('.tall-card-actions') || e.target.closest('.sub-dropdown-menu') || e.target.closest('[data-action="toggle-dropdown"]')) return;
         const folderId = btn.dataset.folderId;
         if (!folderId) {
-          showToast('Sub-kegiatan ini belum punya folder Drive.');
+          if (isGuest()) {
+            showToast('Silakan login dulu untuk membuka folder arsip.');
+            if (typeof showLoginModal === 'function') showLoginModal();
+          } else {
+            showToast('Sub-kegiatan ini belum punya folder Drive.');
+          }
           return;
         }
         const activityName = activity.activity_name;
