@@ -19,6 +19,28 @@ const DriveController = {
     Validator.requireId(payload.folderId, 'Folder ID');
     requireWithinWorkspace_(payload.folderId, payload.year);
     const result = DriveService.listFolderContent(payload);
+    const documents = result.files.filter(file => ALLOWED_MIME_TYPES.includes(file.mimeType));
+    if (documents.length && payload.activityId && payload.subActivityId) {
+      try {
+        const ctx = _resolveArchiveContext_(payload);
+        requireWithinWorkspace_(payload.folderId, ctx.year, [ctx.subActivity.folder_id]);
+        const index = archiveRegistrationIndex_(ctx.activity, ctx.subActivity);
+        documents.forEach(file => { file.archiveState = archiveRegistrationState_(index, file); });
+        const unregistered = documents.filter(file => file.archiveState === 'MISSING' && file.sha256Checksum);
+        if (unregistered.length) {
+          const candidates = payload.pageToken || result.nextPageToken ? archiveFolderChecksums_(payload.folderId) : documents;
+          const registered = new Set(candidates.filter(file => index.byFileId[file.id] || index.logs[file.id])
+            .map(file => file.sha256Checksum));
+          unregistered.forEach(file => {
+            if (registered.has(file.sha256Checksum)) file.archiveState = 'DUPLICATE';
+          });
+        }
+      } catch (error) {
+        console.warn('Pemeriksaan status arsip gagal: ' + error.message);
+        documents.forEach(file => { file.archiveState = 'UNKNOWN'; });
+      }
+    }
+    documents.forEach(file => { delete file.sha256Checksum; });
     try {
       const mirrorFolder = resolveMirrorForFolder_(payload.folderId);
       if (mirrorFolder) {
@@ -102,7 +124,27 @@ const DriveController = {
     const actor = requireArchiveDeletionRole_(payload);
     Validator.requireId(payload.fileId, 'File ID');
     requireWithinWorkspace_(payload.fileId, payload.year);
-    const log = ConfigRepository.getArchiveLogByFileId(payload.fileId);
+    let log = ConfigRepository.getArchiveLogByFileId(payload.fileId);
+    if (log && ![STATUS.COMPLETED, 'SUCCESS'].includes(log.status)) log = null;
+    if (payload.activityId && payload.subActivityId) {
+      const ctx = _resolveArchiveContext_(payload);
+      const file = Drive.Files.get(cleanId_(payload.fileId), {
+        fields: 'id,name,parents,mimeType,trashed', supportsAllDrives: true
+      });
+      const folderId = file.parents && file.parents[0];
+      if (!folderId) throw new Error('Folder file tidak dapat dipastikan. Segarkan dan coba lagi.');
+      if (ALLOWED_MIME_TYPES.includes(file.mimeType)) {
+        requireWithinWorkspace_(folderId, ctx.year, [ctx.subActivity.folder_id]);
+        const status = archiveRegistrationState_(archiveRegistrationIndex_(ctx.activity, ctx.subActivity), file);
+        if (status === 'DETAIL_ONLY') {
+          const repaired = repairArchiveHistory_({ ...payload, sourceFileId: payload.fileId, targetFolderId: folderId }, ctx);
+          log = ConfigRepository.getArchiveLog(repaired.archiveId);
+          if (!log) throw new Error('Riwayat belum terbaca. Segarkan sebelum menghapus.');
+        } else if (status === 'CHECK' || status === 'UNKNOWN') {
+          throw new Error('Status spreadsheet belum pasti. Periksa tautan file sebelum menghapus.');
+        }
+      }
+    }
     let warning = '';
     if (log && log.archive_id) {
        // Role petugas/admin sudah tervalidasi. Core menghapus secara atomik:

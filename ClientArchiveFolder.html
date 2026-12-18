@@ -319,11 +319,19 @@
     });
   }
 
+  function archiveListParams_(context) {
+    return {
+      folderId: context.folderId, pageSize: ARCHIVE_FOLDER_PAGE_SIZE,
+      activityId: context.activity?.activity_id, subActivityId: context.subActivity?.sub_activity_id,
+      year: state.bootstrap.settings.currentYear
+    };
+  }
+
   async function loadArchiveFolderContent(context) {
     const rid = currentRenderId();
     const container = document.getElementById('archive-folder-content');
     if (!container) return;
-    const cacheParams = { folderId: context.folderId, pageSize: ARCHIVE_FOLDER_PAGE_SIZE };
+    const cacheParams = archiveListParams_(context);
     // SWR: selalu paint dari cache yang ada (abaikan versi) supaya tidak flash
     // spinner saat refresh. Revalidasi versi ditangani getCachedOrFetch di bawah.
     const cached = getCachedView('archive_folder', cacheParams);
@@ -335,7 +343,7 @@
     }
     try {
       const wrapped = await getCachedOrFetch('archive_folder', cacheParams, function () {
-        return api('listArchiveFolder', { folderId: context.folderId, pageSize: ARCHIVE_FOLDER_PAGE_SIZE }, { timeoutMs: 45000 });
+        return api('listArchiveFolder', cacheParams, { timeoutMs: 45000 });
       });
       if (rid !== currentRenderId()) return;
       if (wrapped.source === 'fresh' || wrapped.source === 'stale-revalidated' || wrapped.source === 'cache') {
@@ -380,7 +388,7 @@
 
   async function loadMoreArchiveFolderContent(context) {
     if (archiveFolderLoadingMore) return;
-    const cacheParams = { folderId: context.folderId, pageSize: ARCHIVE_FOLDER_PAGE_SIZE };
+    const cacheParams = archiveListParams_(context);
     const cached = getCachedView('archive_folder', cacheParams);
     const currentData = cached && cached.data ? cached.data : null;
     const nextPageToken = currentData && currentData.nextPageToken;
@@ -391,9 +399,7 @@
     if (archiveFolderObserver) { archiveFolderObserver.disconnect(); archiveFolderObserver = null; }
     try {
       const page = await api('listArchiveFolder', {
-        folderId: context.folderId,
-        pageSize: ARCHIVE_FOLDER_PAGE_SIZE,
-        pageToken: nextPageToken
+        ...cacheParams, pageToken: nextPageToken
       }, { timeoutMs: 45000 });
       const merged = mergeArchiveFolderPage(currentData, page);
       setCachedView('archive_folder', cacheParams, merged, getCurrentDataVersion());
@@ -691,6 +697,15 @@
 
   function archiveFileRow(file) {
     const size = file.size ? (file.size / 1024 / 1024).toFixed(2) + ' MB' : '-';
+    const status = file.archiveState;
+    const notice = {
+      MISSING: 'Belum tercatat di spreadsheet',
+      DUPLICATE: 'Belum tercatat · Isi identik dengan arsip lain',
+      DETAIL_ONLY: 'Sudah tercatat · Riwayat belum lengkap',
+      CHECK: 'Periksa tautan di spreadsheet',
+      UNKNOWN: 'Status belum bisa diperiksa'
+    }[status];
+    const restore = status === 'MISSING' || status === 'DUPLICATE' || status === 'DETAIL_ONLY';
     return `
       <div class="archive-list-row">
         <a class="archive-row-main" href="${esc(file.url)}" target="_blank">
@@ -702,16 +717,19 @@
           </span>
           <span class="archive-row-text">
             <strong title="${esc(file.name)}">${esc(file.name)}</strong>
+            ${notice ? `<span class="archive-registration-note">${esc(notice)}</span>` : ''}
             <small>${esc(size)} - diperbarui ${esc(formatDateTime(file.updated))}</small>
           </span>
         </a>
         <div class="archive-row-actions">
+          ${restore ? `<button class="btn btn-sm btn-outline" data-edit-metadata data-registration="${status}" data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" data-file-url="${esc(file.url)}" aria-label="${status === 'DETAIL_ONLY' ? 'Pulihkan riwayat' : 'Mulai Edit'} ${esc(file.name)}">${status === 'DETAIL_ONLY' ? 'Pulihkan riwayat' : 'Mulai Edit'}</button>` : notice ? '' : `
           <button class="icon-btn" data-edit-metadata data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" data-file-url="${esc(file.url)}" title="Edit metadata item" aria-label="Edit metadata item ${esc(file.name)}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 20h9"/>
               <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
             </svg>
           </button>
+          `}
           ${isGuest() ? '' : `<button class="icon-btn danger" data-trash-file data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" title="Hapus item" aria-label="Hapus item ${esc(file.name)}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18"/>
@@ -905,17 +923,40 @@
         const fileName = button.dataset.fileName;
         const fileUrl = button.dataset.fileUrl;
         button.disabled = true;
-        showProcessToast('Memuat data metadata...');
+        const registration = button.dataset.registration;
         try {
-          const log = await api('getArchiveLogByFileId', { fileId: fileId });
-          if (!log) {
-            showToast('Item belum tercatat di log. Mengalihkan ke form pendataan arsip...');
+          if (registration === 'DUPLICATE' && !await showConfirmModal('Isi file ini identik dengan arsip lain. Tetap lanjutkan pencatatan file ini sebagai arsip terpisah?')) {
+            button.disabled = false;
+            return;
+          }
+          if (registration === 'DETAIL_ONLY') {
+            if (!await showConfirmModal('Tambahkan kembali riwayat dari baris spreadsheet yang sudah ada?')) {
+              button.disabled = false;
+              return;
+            }
+            await api('finalizeArchive', {
+              year: state.bootstrap.settings.currentYear, activityId: context.activity.activity_id,
+              subActivityId: context.subActivity.sub_activity_id, targetFolderId: context.folderId,
+              sourceFileId: fileId, repairHistoryOnly: true
+            });
+            invalidateHistory_();
+            invalidateViewCache('archive_folder');
+            await loadArchiveFolderContent(context);
+            showToast('Riwayat dipulihkan tanpa menambah baris spreadsheet.');
+            return;
+          }
+          showProcessToast('Memuat metadata...');
+          const log = registration === 'MISSING' ? null : await api('getArchiveLogByFileId', { fileId: fileId });
+          if (!log || log.status === 'FAILED') {
+            showToast('Berkas Drive sudah dipilih. Periksa metadata dan nomor item sebelum menyimpan.');
             state.draft = null;
             state.draftPrompted = false;
             state.selectedFile = {
               id: fileId,
               name: fileName,
               url: fileUrl,
+              recoverExisting: true,
+              allowIdenticalContent: registration === 'DUPLICATE',
               mimeType: '',
               fileSize: 0,
               isJustUploaded: false

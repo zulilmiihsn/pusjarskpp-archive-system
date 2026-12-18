@@ -37,6 +37,21 @@ test('Permintaan serentak hanya berbagi hasil untuk halaman dan parameter yang s
   assert.equal(calls, 2);
 });
 
+test('File lama dan file identik tetap menyediakan pemulihan dan penghapusan', () => {
+  const client = createCache();
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientArchiveFolder.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientArchiveFolder' });
+  client.isGuest = () => false;
+  client.esc = value => String(value || '');
+  client.formatDateTime = () => 'hari ini';
+  for (const archiveState of ['MISSING', 'DUPLICATE', 'DETAIL_ONLY']) {
+    const row = client.archiveFileRow({ id: 'id', name: 'lama.pdf', url: '', archiveState });
+    assert.match(row, /data-edit-metadata/);
+    assert.match(row, /data-trash-file/);
+    assert.match(row, new RegExp('data-registration="' + archiveState + '"'));
+  }
+});
+
 test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi baru', async () => {
   const client = createCache();
   let attempts = 0;
@@ -69,5 +84,88 @@ test('Cache kedaluwarsa dimuat ulang sekali dan daftar 120 file tetap lengkap', 
   client.getCachedView('archive_folder', params).ts = 0;
   const result = await client.getCachedOrFetch('archive_folder', params, fetch);
   assert.equal(result.data.files.length, 120);
+  assert.equal(calls, 1);
+});
+
+test('Simpan surat hanya mengulang penulisan saat lock belum didapat', async () => {
+  const client = createCache();
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientProcess' });
+  client.getAuthGeneration = () => 1;
+  const snap = { year: 2026, activityId: 'A', subActivityId: 'S', targetFolderId: 'folder' };
+  const submit = () => client.submitArchivePayloadStepped_(snap, {}, 'source', { advance() {} });
+  for (const code of ['ARCHIVE_LOCK_BUSY', 'CLIENT_TIMEOUT', 'ARCHIVE_WRITE_UNCERTAIN']) {
+    const calls = [];
+    client.api = async (name, payload) => {
+      calls.push({ name, payload });
+      if (name === 'archiveStep_validate') return { archiveId: 'ARC', sourceFileId: 'source', metadata: { lokasi_simpan: 'Uji.pdf' } };
+      if (name === 'archiveStep_copyFile') return { finalFileId: 'copy' };
+      if (calls.length === 3) throw Object.assign(new Error(code), { code });
+      return { status: 'COMPLETED' };
+    };
+    if (code === 'ARCHIVE_LOCK_BUSY') {
+      assert.equal((await submit()).status, 'COMPLETED');
+      assert.deepEqual(calls.map(c => c.name), ['archiveStep_validate', 'archiveStep_copyFile',
+        'archiveStep_writeAndLog', 'archiveStep_writeAndLog']);
+      assert.equal(calls[2].payload, calls[3].payload);
+      assert.equal(calls[3].payload.finalFileId, 'copy');
+    } else {
+      await assert.rejects(submit(), { code });
+      assert.equal(calls.length, 3);
+    }
+  }
+});
+
+test('Operasi tulis tetap menunggu antrean server dan hanya mengirim satu permintaan', async () => {
+  const client = createCache();
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientApi.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientApi' });
+  let finish;
+  let timeout;
+  let ms;
+  let calls = 0;
+  client.window.setTimeout = (fn, delay) => { timeout = fn; ms = delay; return 1; };
+  client.window.clearTimeout = () => {};
+  client.google = { script: { run: new Proxy({
+    withSuccessHandler(fn) { finish = fn; return this; },
+    withFailureHandler() { return this; }
+  }, { get: (obj, key) => obj[key] || (() => { calls++; }) }) } };
+  for (const name of ['saveDraftToLog', 'deleteDraft', 'editMetadata', 'trashArchiveFile',
+    'addSubActivity', 'restoreSubActivity', 'createParentFolder', 'cleanupAllOrphanedSheets']) {
+    const before = calls;
+    const result = client.api(name, {});
+    assert.ok(ms > 70500, name);
+    finish({ success: true, data: 'saved' });
+    assert.equal(await result, 'saved');
+    assert.equal(calls, before + 1);
+  }
+  const before = calls;
+  const timedOut = client.api('saveDraftToLog', {});
+  timeout();
+  await assert.rejects(timedOut, { code: 'CLIENT_TIMEOUT', serverMayStillBeRunning: true });
+  finish({ success: true, data: 'late' });
+  assert.equal(calls, before + 1);
+});
+
+test('Riwayat halaman pertama dimuat ulang setelah draf berubah', async () => {
+  const client = createCache();
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientHistory.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientHistory' });
+  client.document = { getElementById: () => ({ addEventListener() {} }), querySelectorAll: () => [] };
+  client.showLoading = client.setContent = client.iconSvg = client.pageCardHtml = () => {};
+  let displayed;
+  client.historyTable = rows => { displayed = rows; };
+  vm.runInContext('state.bootstrap = {history: [], historyMeta: {page: 1}}; currentHistoryPage = 3;', client);
+  let calls = 0;
+  client.api = async (name, payload) => {
+    calls++;
+    assert.equal(name, 'getHistory');
+    assert.equal(payload.page, 1);
+    return { items: [{ archive_id: 'DRF-TEST' }] };
+  };
+  client.invalidateHistory_();
+  await client.renderHistory();
+  assert.equal(displayed[0].archive_id, 'DRF-TEST');
+  await client.renderHistory();
   assert.equal(calls, 1);
 });

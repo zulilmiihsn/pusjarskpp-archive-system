@@ -363,6 +363,10 @@ function withRetry_(action, maxRetries = RETRY_MAX_ATTEMPTS) {
   }
 }
 
+// Apps Script mengisolasi setiap eksekusi. Panggilan bertingkat dalam satu eksekusi
+// memakai objek lock yang sama dan hanya pemanggil terluar yang melepasnya.
+let activeScriptLock_ = null;
+
 /**
  * Run action inside LockService for concurrency safety.
  * @param {function(): *} action
@@ -370,6 +374,7 @@ function withRetry_(action, maxRetries = RETRY_MAX_ATTEMPTS) {
  * @return {*}
  */
 function withLock_(action, lockTimeoutMs = 60000) {
+  if (activeScriptLock_ && activeScriptLock_.hasLock()) return action();
   const lock = LockService.getScriptLock();
   if (lock.hasLock()) return action();
   try {
@@ -378,9 +383,11 @@ function withLock_(action, lockTimeoutMs = 60000) {
     Utilities.sleep(500);
     lock.waitLock(10000);
   }
+  activeScriptLock_ = lock;
   try {
     return action();
   } finally {
+    activeScriptLock_ = null;
     lock.releaseLock();
   }
 }

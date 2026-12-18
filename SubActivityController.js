@@ -273,6 +273,33 @@ const SubActivityController = {
     const year = Validator.requireYear(payload.year || ConfigService.getSettings().currentYear || DEFAULT_YEAR);
     Validator.requireString(payload.activityId, 'Activity ID');
 
+    // Pemeriksaan saat membuka halaman hanya membaca Drive. Sinkronisasi penuh
+    // memakai lock penomoran yang sama dengan penyimpanan surat.
+    if (payload.checkOnly === true) {
+      const config = CacheHelper.getConfig(year);
+      const activity = ConfigService.findActivity(config, payload.activityId);
+      if (!activity) throw new Error('Kegiatan tidak ditemukan.');
+      const target = DriveApp.getFolderById(activity.target_folder_id);
+      const entries = buildSyncSubActivityEntries_(target, activity);
+      const existing = ConfigRepository.getSubActivitiesForSync(year, activity.activity_id);
+      const byFolder = new Map(existing.map(sub => [sub.folder_id, sub]));
+      const seen = new Set();
+      const changed = entries.some(entry => {
+        const id = entry.folder.getId();
+        seen.add(id);
+        const sub = byFolder.get(id);
+        if (!sub) return true;
+        if (!isTrue_(sub.is_active)) return canRestoreSyncedSub_(sub);
+        // Setup menyimpan path lengkap, sedangkan pemindaian relatif ke folder kegiatan.
+        const path = String(sub.folder_path || '');
+        return sub.sub_activity_name !== entry.folder.getName() ||
+          (sub.parent_folder_id || '') !== (entry.parentFolderId || '') ||
+          (path !== entry.folderPath && !path.endsWith(' > ' + entry.folderPath));
+      });
+      const missing = existing.some(sub => isTrue_(sub.is_active) && sub.folder_id && !seen.has(sub.folder_id));
+      return { needsSync: changed || missing };
+    }
+
     return withLock_(() => {
       const config = CacheHelper.getConfig(year);
       const activity = ConfigService.findActivity(config, payload.activityId);
@@ -607,24 +634,22 @@ const SubActivityController = {
     Validator.requireString(payload.activityId, 'Activity ID');
     Validator.requireString(payload.subActivityId, 'Sub Activity ID');
 
-    const config = CacheHelper.getConfig(year);
-    const activity = ConfigService.findActivity(config, payload.activityId);
-    const subActivity = ConfigService.findSubActivity(config, payload.activityId, payload.subActivityId) ||
-      ConfigRepository.getSubActivitiesForSync(year, payload.activityId).find(function (sub) {
-        return sub.sub_activity_id === payload.subActivityId;
-      });
-    const result = ConfigRepository.restoreSubActivity(year, payload.activityId, payload.subActivityId);
-    let numberingRepair = null;
-    if (result > 0 && activity && subActivity) {
-      numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
-      SpreadsheetService.clearRekapSubActivityInactiveMark(activity, subActivity);
+    const restored = withLock_(() => {
+      const config = CacheHelper.getConfig(year);
+      const activity = ConfigService.findActivity(config, payload.activityId);
+      const subActivity = ConfigService.findSubActivity(config, payload.activityId, payload.subActivityId) ||
+        ConfigRepository.getSubActivitiesForSync(year, payload.activityId).find(function (sub) {
+          return sub.sub_activity_id === payload.subActivityId;
+        });
+      const result = ConfigRepository.restoreSubActivity(year, payload.activityId, payload.subActivityId);
+      if (!(result > 0)) return { success: false, numberingRepair: null };
+      const numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
+      if (activity && subActivity) SpreadsheetService.clearRekapSubActivityInactiveMark(activity, subActivity);
       CacheHelper.invalidate(year);
-    } else if (result > 0) {
-      numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
-      CacheHelper.invalidate(year);
-    }
-    if (result > 0) auditAction_(actor, 'SUBACT_RESTORED', { year: year, activityId: payload.activityId, subActivityId: payload.subActivityId, message: 'Memulihkan sub-kegiatan' });
-    return { success: result > 0, numberingRepair: numberingRepair, bootstrap: WorkspaceController.getBootstrap() };
+      auditAction_(actor, 'SUBACT_RESTORED', { year: year, activityId: payload.activityId, subActivityId: payload.subActivityId, message: 'Memulihkan sub-kegiatan' });
+      return { success: true, numberingRepair: numberingRepair };
+    });
+    return Object.assign(restored, { bootstrap: WorkspaceController.getBootstrap() });
   },
 
   purgeSubActivity: function (payload) {
@@ -634,14 +659,15 @@ const SubActivityController = {
     Validator.requireString(payload.activityId, 'Activity ID');
     Validator.requireString(payload.subActivityId, 'Sub Activity ID');
 
-    const result = ConfigRepository.purgeSubActivity(year, payload.activityId, payload.subActivityId);
-    let numberingRepair = null;
-    if (result > 0) {
-      numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
+    const purged = withLock_(() => {
+      const result = ConfigRepository.purgeSubActivity(year, payload.activityId, payload.subActivityId);
+      if (!(result > 0)) return { success: false, numberingRepair: null };
+      const numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
       CacheHelper.invalidate(year);
-    }
-    if (result > 0) auditAction_(actor, 'SUBACT_PURGED', { year: year, activityId: payload.activityId, subActivityId: payload.subActivityId, message: 'Menghapus permanen sub-kegiatan dari config' });
-    return { success: result > 0, numberingRepair: numberingRepair, bootstrap: WorkspaceController.getBootstrap() };
+      auditAction_(actor, 'SUBACT_PURGED', { year: year, activityId: payload.activityId, subActivityId: payload.subActivityId, message: 'Menghapus permanen sub-kegiatan dari config' });
+      return { success: true, numberingRepair: numberingRepair };
+    });
+    return Object.assign(purged, { bootstrap: WorkspaceController.getBootstrap() });
   },
 
   updateSubActivityMetadata: function (payload) {
@@ -920,16 +946,16 @@ function _syncAddNewEntry_(entry, folder, folderName, activity, year, spreadshee
   return true;
 }
 
+function canRestoreSyncedSub_(sub) {
+  const inactiveReason = String(sub.inactive_reason || '');
+  return inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_MISSING ||
+    inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED ||
+    inactiveReason === 'MANUAL_REPAIR' || inactiveReason === 'RE_LINKED';
+}
+
 function _syncRestoreEntry_(entry, folder, folderName, existingSub, activity, year, spreadsheet, spreadsheetFileId) {
-  const inactiveReason = String(existingSub.inactive_reason || '');
-  if (inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_MISSING ||
-      inactiveReason === SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED ||
-      inactiveReason === 'MANUAL_REPAIR' ||
-      inactiveReason === 'RE_LINKED') {
-    // proceed to restore
-  } else {
-    return false;
-  }
+  if (!canRestoreSyncedSub_(existingSub)) return false;
+  // proceed to restore
   const formalArchiveName = existingSub.formal_archive_name || wsSuggestFormalArchiveName_(activity, folderName);
   const targetSheetName = existingSub.target_sheet_name || wsSuggestDetailSheetName_(activity, folderName, spreadsheet);
   const restoredSub = ConfigRepository.updateSubActivityMapping({

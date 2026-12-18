@@ -463,9 +463,9 @@
     var doParse = function(promise) {
       promise
         .then(function (result) {
-          _isParsing = false;
-          if (!result) throw new Error("Prefetch failed"); 
           if (!state.draft || !state.draft.sourceFile || state.draft.sourceFile.id !== parseFileId) return;
+          if (!result) throw new Error("Prefetch failed");
+          _isParsing = false;
           if (result.skipped) {
             showToast(result.skipReason || 'Tipe file tidak didukung untuk parsing otomatis.');
             _parseResults = null;
@@ -486,14 +486,14 @@
           refreshFilePreview_();
         })
         .catch(function (error) {
-          if (error && error.message === "Prefetch failed") {
+          if (!state.draft || !state.draft.sourceFile || state.draft.sourceFile.id !== parseFileId) return;
+          if (error && error.message === "Prefetch failed" && window._prefetchPromise === promise) {
              // Fallback to manual trigger if prefetch failed
              window._prefetchPromise = null;
-             doParse(api('parseDocumentContent', { fileId: parseFileId }, { timeoutMs: 30000 }));
+             doParse(api('parseDocumentContent', { fileId: parseFileId }));
              return;
           }
           _isParsing = false;
-          if (!state.draft || !state.draft.sourceFile || state.draft.sourceFile.id !== parseFileId) return;
           _parseDone = true;
           _parseResults = null;
           showToast('Gagal menganalisis dokumen. Isi form secara manual.');
@@ -501,9 +501,9 @@
         });
     };
 
-    var parseAction = (window._prefetchPromise && window._prefetchFileId === parseFileId) 
-      ? window._prefetchPromise 
-      : api('parseDocumentContent', { fileId: parseFileId }, { timeoutMs: 30000 });
+    var parseAction = (window._prefetchPromise && window._prefetchFileId === parseFileId)
+      ? window._prefetchPromise
+      : api('parseDocumentContent', { fileId: parseFileId });
       
     doParse(parseAction);
   }
@@ -723,7 +723,7 @@
           <div class="process-card-header">
             <div class="process-card-step">1</div>
             <div class="process-card-title">${state.editMode ? 'Konteks Item' : 'Item Sumber'}</div>
-            <div class="process-card-desc">${state.editMode ? 'Informasi kategori kegiatan dan sub-kegiatan' : 'Unggah berkas item'}</div>
+            <div class="process-card-desc">${state.editMode ? 'Informasi kategori kegiatan dan sub-kegiatan' : srcFile?.recoverExisting ? 'Pulihkan dari Drive. Periksa metadata sebelum menyimpan.' : 'Unggah berkas item'}</div>
           </div>
 
           <div class="process-target-context" id="target-context" style="margin-bottom: 24px;">
@@ -925,9 +925,12 @@
         
         // --- PREFETCHING MAGICS (Pemanasan Memori AI) ---
         window._prefetchFileId = id;
-        window._prefetchPromise = api('parseDocumentContent', { fileId: id }, { timeoutMs: 30000 })
-          .then(function(res) { return res; })
-          .catch(function(err) { return null; });
+        window._prefetchPromise = api('parseDocumentContent', { fileId: id })
+          .catch(function(err) {
+            // Jangan memulai konversi kedua saat Google mungkin masih memproses berkas.
+            if (err && err.serverMayStillBeRunning) return { skipped: true, skipReason: err.message };
+            return null;
+          });
         // ------------------------------------------------
         
         var container = document.getElementById('dropzone-content');
@@ -1815,7 +1818,7 @@
 
       state.draft = null;
       clearProcessStateFromLocal();
-      await loadBootstrap();
+      invalidateHistory_();
       setView('history');
       if (saveDraftToast) removeToast(saveDraftToast);
       showToast('Draf berhasil disimpan ke riwayat.');
@@ -1915,9 +1918,13 @@
     var step1 = await api('archiveStep_validate', basePayload);
 
     // Step 2: Copy file
-    progressToast.advance('Menyalin berkas ke folder...');
+    const recoverExisting = !!snap.draftCopy?.sourceFile?.recoverExisting;
+    progressToast.advance(recoverExisting ? 'Memeriksa berkas di Drive...' : 'Menyalin berkas ke folder...');
     var step2 = await api('archiveStep_copyFile', {
       sourceFileId: step1.sourceFileId,
+      recoverExisting,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
       targetFolderId: snap.targetFolderId,
       finalFileName: step1.metadata.lokasi_simpan,
       year: snap.year
@@ -1925,20 +1932,30 @@
 
     // Step 3: Tulis spreadsheet + log
     progressToast.advance('Menulis data ke spreadsheet...');
-    var result = await api('archiveStep_writeAndLog', {
+    snap.placedFile = { id: step2.finalFileId, name: step2.finalFileName, url: step2.finalFileUrl, recoverExisting: true };
+    const writePayload = {
       year: snap.year,
       activityId: snap.activityId,
       subActivityId: snap.subActivityId,
       archiveId: step1.archiveId,
       finalFileId: step2.finalFileId,
+      recoverExisting,
+      allowIdenticalContent: recoverExisting && snap.draftCopy?.sourceFile?.allowIdenticalContent === true,
       sourceFileId: step1.sourceFileId,
       targetFolderId: snap.targetFolderId,
       metadata: step1.metadata,
       autoItemNumber: step1.autoItemNumber,
       createdBy: step1.createdBy
-    });
+    };
 
-    return result;
+    const session = getAuthGeneration();
+    try {
+      return await api('archiveStep_writeAndLog', writePayload);
+    } catch (error) {
+      if (error.code !== 'ARCHIVE_LOCK_BUSY' || getAuthGeneration() !== session) throw error;
+      // Gunakan penanda dan ID file yang sama. Jangan ulangi validasi atau penyalinan.
+      return api('archiveStep_writeAndLog', writePayload);
+    }
   }
 
   // ── Stepped finalize: edit metadata (2 langkah) ──────────────────────
@@ -1976,7 +1993,8 @@
       }
     }
     var errMsg = errorMessage(error);
-    if (error && error.code === 'ARCHIVE_WRITE_UNCERTAIN') {
+    invalidateViewCache('archive_folder');
+    if (error && (error.code === 'ARCHIVE_WRITE_UNCERTAIN' || error.code === 'ARCHIVE_DUPLICATE' || error.serverMayStillBeRunning)) {
       showToast(errMsg, true);
       return;
     }
@@ -1989,6 +2007,10 @@
         var saved = JSON.parse(localStorage.getItem(snap.restoreKey) || '{}');
         if (saved.draft) {
           state.draft = saved.draft;
+          if (error?.code === 'ARCHIVE_LOCK_BUSY' && snap.placedFile) {
+            state.draft.sourceFile = snap.placedFile;
+            state.selectedFile = snap.placedFile;
+          }
           if (state.draft.sourceFile) state.draft.sourceFile.isJustUploaded = false;
           if (saved.returnFolder) state.editReturnFolder = saved.returnFolder;
           renderProcess();
@@ -2047,10 +2069,7 @@
         }
 
         try { localStorage.removeItem(snap.restoreKey); } catch (e) {}
-        if (state.bootstrap) {
-          state.bootstrap.history = null;
-          state.bootstrap.historyMeta = null;
-        }
+        invalidateHistory_();
         // Optimistic: suntik item baru ke folder arsip supaya langsung tampil saat
         // kembali, tanpa menunggu Drive.Files.list terindeks (eventual consistency).
         // Hanya untuk arsip baru — edit memakai file id yang sudah ada.
@@ -2331,7 +2350,10 @@
         var delDraftToast = showProcessToast('Menghapus draf...', true);
         try {
           await api('deleteDraft', { archiveId: row.archive_id, year: row.year });
-          await loadBootstrap();
+          if (state.bootstrap && state.bootstrap.history) {
+            state.bootstrap.history = state.bootstrap.history.filter(item => item.archive_id !== row.archive_id);
+            state.bootstrap.historyMeta = null;
+          }
           if (delDraftToast) removeToast(delDraftToast);
           showToast('Draf berhasil dihapus.');
           loadInboxQueue();

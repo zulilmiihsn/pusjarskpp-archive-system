@@ -1,12 +1,19 @@
 <script>
   let currentHistoryPage = 1;
 
+  function invalidateHistory_() {
+    currentHistoryPage = 1;
+    if (!state.bootstrap) return;
+    state.bootstrap.history = null;
+    state.bootstrap.historyMeta = null;
+  }
+
   async function renderHistory(pageToLoad) {
     const p = pageToLoad || currentHistoryPage;
     let rows = [];
     let meta = null;
 
-    if (p === 1 && state.bootstrap && state.bootstrap.history) {
+    if (p === 1 && state.bootstrap && state.bootstrap.history && state.bootstrap.historyMeta) {
       rows = state.bootstrap.history;
       meta = state.bootstrap.historyMeta;
     } else {
@@ -38,11 +45,9 @@
       })}
     `);
     document.getElementById('refresh-history').addEventListener('click', () => {
-      if (currentHistoryPage === 1) {
-        loadBootstrap();
-      } else {
-        renderHistory(currentHistoryPage);
-      }
+      const page = currentHistoryPage;
+      invalidateHistory_();
+      renderHistory(page);
     });
     bindResumeButtons();
   }
@@ -81,7 +86,8 @@
           await api('deleteDraft', { archiveId: row.archive_id, year: row.year });
           if (delDraftToast) removeToast(delDraftToast);
           showToast('Draf berhasil dihapus.');
-          loadBootstrap();
+          invalidateHistory_();
+          renderHistory();
         } catch (e) {
           if (delDraftToast) removeToast(delDraftToast);
           showToast('Gagal menghapus draf: ' + (e.message || String(e)));
@@ -124,7 +130,8 @@
           const result = await api('trashArchiveFile', { fileId: row.final_file_id, year: row.year });
           if (delArchiveToast) removeToast(delArchiveToast);
           showToast(result.warning || 'Arsip berhasil dihapus.');
-          loadBootstrap();
+          invalidateHistory_();
+          renderHistory();
         } catch (e) {
           if (delArchiveToast) removeToast(delArchiveToast);
           showToast('Gagal menghapus arsip: ' + (e.message || String(e)));

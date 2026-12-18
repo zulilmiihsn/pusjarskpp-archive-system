@@ -614,6 +614,41 @@ test('Drive menolak pemeriksaan gagal atau tidak lengkap dan memeriksa semua hal
   }
 });
 
+test('Lock bertingkat hanya diambil sekali dan dilepas oleh pemanggil luar walau penulisan gagal', () => {
+  const original = LockService.getScriptLock;
+  let held = false;
+  let acquisitions = 0;
+  let releases = 0;
+  try {
+    LockService.getScriptLock = () => {
+      let owner = false;
+      return {
+        hasLock: () => owner,
+        waitLock() {
+          if (held) throw new Error('Lock timeout');
+          held = owner = true;
+          acquisitions++;
+        },
+        releaseLock() {
+          assert.ok(owner);
+          held = owner = false;
+          releases++;
+        }
+      };
+    };
+    assert.throws(() => withLock_(() => {
+      withLock_(() => assert.ok(held));
+      assert.ok(held);
+      withLock_(() => { throw new Error('gagal menulis'); });
+    }), /gagal menulis/);
+    assert.deepStrictEqual([acquisitions, releases, held], [1, 1, false]);
+    withLock_(() => assert.ok(held));
+    assert.deepStrictEqual([acquisitions, releases, held], [2, 2, false]);
+  } finally {
+    LockService.getScriptLock = original;
+  }
+});
+
 test('Lock gagal tidak menjalankan aksi dan retry lock tidak mengulang aksi yang gagal', () => {
   const original = LockService.getScriptLock;
   let attempts = 0;
@@ -655,6 +690,100 @@ test('Pembersihan otomatis hanya membuang salinan baru yang terbukti tanpa log',
   }
 });
 
+test('Status folder membedakan ID di hyperlink, rumus, nama tanpa tautan dan berkas identik', () => {
+  const original = [global.openSpreadsheetById_, global.findExistingDetailSheet_, global.findNoteRow_,
+    global.getDetailColumnMap_, global.getArchiveSpreadsheetId_, ConfigRepository.getArchiveLogFileIdMap,
+    DriveService.listFolderContent, global.requireWithinWorkspace_, global._resolveArchiveContext_];
+  const ids = ['d', 'e', 'f', 'g', 'h'].map(s => s.repeat(30));
+  const files = ids.map((id, i) => ({ id, mimeType: 'application/pdf', name: 'Surat ' + i + '.pdf', sha256Checksum: i === 2 ? 'sha0' : 'sha' + i }));
+  const rows = [0, 1, 4].map(i => ['01', files[i].name, 'Arsip']);
+  try {
+    global.openSpreadsheetById_ = () => ({ getId: () => 'sheet', getUrl: () => 'url' });
+    global.findExistingDetailSheet_ = () => ({
+      getName: () => 'Detail', getLastColumn: () => 15,
+      getRange: () => ({
+        getDisplayValues: () => rows,
+        getRichTextValues: () => [[{ getLinkUrl: () => 'https://drive.google.com/file/d/' + ids[0] + '/view' }], [null], [null]],
+        getFormulas: () => [[''], ['=HYPERLINK("https://drive.google.com/open?id=' + ids[1] + '";"Surat")'], ['']]
+      })
+    });
+    global.findNoteRow_ = () => DETAIL_DATA_START_ROW + rows.length;
+    global.getDetailColumnMap_ = () => ({ nomor_item_arsip: 1, lokasi_simpan: 2, uraian_informasi_item: 3 });
+    global.getArchiveSpreadsheetId_ = () => 'sheet';
+    ConfigRepository.getArchiveLogFileIdMap = () => ({ [ids[0]]: { archive_id: 'ARC' } });
+    DriveService.listFolderContent = () => ({ files });
+    global.requireWithinWorkspace_ = () => {};
+    global._resolveArchiveContext_ = () => ({ year: 2026, activity: {}, subActivity: { folder_id: 'folder' } });
+    const payload = { _sessionId: makeSession('user'), year: 2026, activityId: 'A', subActivityId: 'S', folderId: 't'.repeat(30) };
+    const result = DriveController.listArchiveFolder(payload);
+    assert.deepStrictEqual(result.files.map(f => f.archiveState), ['REGISTERED', 'DETAIL_ONLY', 'DUPLICATE', 'MISSING', 'CHECK']);
+    assert.ok(result.files.every(f => !f.sha256Checksum));
+    global.findExistingDetailSheet_ = () => null;
+    assert.ok(DriveController.listArchiveFolder(payload).files.every(f => f.archiveState === 'UNKNOWN'));
+  } finally {
+    [global.openSpreadsheetById_, global.findExistingDetailSheet_, global.findNoteRow_,
+      global.getDetailColumnMap_, global.getArchiveSpreadsheetId_, ConfigRepository.getArchiveLogFileIdMap,
+      DriveService.listFolderContent, global.requireWithinWorkspace_, global._resolveArchiveContext_] = original;
+  }
+});
+
+test('Pemulihan riwayat hanya mencatat satu log untuk ID berkas pada baris yang sama', () => {
+  const original = [global._resolveArchiveContext_, global.requireWithinWorkspace_, global.archiveRegistrationIndex_,
+    Drive.Files.get, ConfigRepository.appendArchiveLog, CacheHelper.invalidate, SpreadsheetService.appendArchiveRow];
+  const fileId = 'x'.repeat(32);
+  const folderId = 'y'.repeat(32);
+  const logs = {};
+  const rows = { [fileId]: { rowNumber: 12, metadata: { nomor_item_arsip: '04' } } };
+  const request = { _sessionId: makeSession('user'), repairHistoryOnly: true, sourceFileId: fileId, targetFolderId: folderId };
+  let writes = 0;
+  try {
+    global._resolveArchiveContext_ = () => ({
+      year: 2026, activity: { activity_id: 'A' }, subActivity: { folder_id: folderId, sub_activity_id: 'S' }
+    });
+    global.requireWithinWorkspace_ = (id, year, roots) => {
+      assert.equal(id, folderId);
+      assert.deepStrictEqual(roots, [folderId]);
+    };
+    global.archiveRegistrationIndex_ = () => ({ logs, byFileId: rows, spreadsheetId: 'test' });
+    mockFiles[folderId] = { getName: () => 'Kelas Uji' };
+    Drive.Files.get = id => ({ id, parents: [folderId], name: 'Surat.pdf', mimeType: 'application/pdf' });
+    ConfigRepository.appendArchiveLog = log => { writes++; logs[fileId] = log; };
+    SpreadsheetService.appendArchiveRow = () => assert.fail('Detail tidak boleh ditulis ulang');
+    CacheHelper.invalidate = () => {};
+    assert.throws(() => ArchiveController.finalizeArchive({ ...request, _sessionId: '' }), /Sesi/);
+    assert.equal(ArchiveController.finalizeArchive(request).status, STATUS.COMPLETED);
+    assert.equal(logs[fileId].final_file_id, fileId);
+    assert.equal(logs[fileId].spreadsheet_row_number, 12);
+    assert.throws(() => ArchiveController.finalizeArchive(request), /Status berkas berubah/);
+    assert.equal(writes, 1);
+  } finally {
+    [global._resolveArchiveContext_, global.requireWithinWorkspace_, global.archiveRegistrationIndex_,
+      Drive.Files.get, ConfigRepository.appendArchiveLog, CacheHelper.invalidate, SpreadsheetService.appendArchiveRow] = original;
+  }
+});
+
+test('Pemulihan menolak duplikat, target berpindah dan perubahan status sebelum menulis', () => {
+  const original = [Drive.Files.list, global.archiveRegistrationIndex_];
+  const info = { id: 'test-id', name: 'Surat.pdf', inTarget: true, sha256Checksum: 'test-hash' };
+  const index = { logs: {}, byFileId: {}, unlinkedNames: new Set() };
+  try {
+    global.archiveRegistrationIndex_ = () => index;
+    Drive.Files.list = ({ pageToken }) => pageToken
+      ? { files: [{ id: 'second', sha256Checksum: 'test-hash' }] }
+      : { files: [info], nextPageToken: '2' };
+    assert.throws(() => checkArchiveContent_(info, 'folder'), /identik/);
+    verifyArchiveDestination_(info, 'folder', {}, {});
+    index.byFileId.second = { rowNumber: 11 };
+    assert.throws(() => verifyArchiveDestination_(info, 'folder', {}, {}), /identik/);
+    index.byFileId[info.id] = { rowNumber: 10 };
+    assert.throws(() => verifyArchiveDestination_(info, 'folder', {}, {}), /sudah tercatat/);
+    info.inTarget = false;
+    assert.throws(() => verifyArchiveDestination_(info, 'folder', {}, {}), /Lokasi berkas berubah/);
+  } finally {
+    [Drive.Files.list, global.archiveRegistrationIndex_] = original;
+  }
+});
+
 test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaan diulang', () => {
   const restore = [];
   function stub(object, key, replacement) {
@@ -682,7 +811,9 @@ test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaa
     sourceFileId: 'source-archive-test', metadata: { nomor_item_arsip: '01', nomor_surat: 'UJI' }
   };
   try {
-    stub(global, '_resolveArchiveContext_', () => ({ activity, subActivity, year: '2026' }));
+    stub(global, '_resolveArchiveContext_', () => ({ activity, subActivity, year: '2026', config: { fields: [] } }));
+    stub(Drive.Files, 'get', id => ({ id, mimeType: 'application/pdf', parents: [folderId], name: 'Uji.pdf' }));
+    stub(global, 'archiveRegistrationIndex_', () => ({ logs: {}, byFileId: {}, unlinkedNames: new Set() }));
     stub(global, 'getArchiveSpreadsheetId_', () => 'sheet');
     stub(global, 'openSpreadsheetById_', () => ({ getId: () => 'sheet', getUrl: () => 'url' }));
     stub(global, 'ensureDetailSheet_', () => ({ getName: () => 'Detail' }));
@@ -701,6 +832,15 @@ test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaa
     stub(CacheHelper, 'invalidate', () => {});
 
     _recordPendingCopy_(finalId, payload.sourceFileId);
+    const originalLock = LockService.getScriptLock;
+    stub(LockService, 'getScriptLock', () => ({
+      hasLock: () => false,
+      waitLock: () => { throw new Error('Lock timeout: another process was holding the lock for too long.'); }
+    }));
+    assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), { errorCode: 'ARCHIVE_LOCK_BUSY' });
+    assert.ok(Properties[PENDING_COPY_PREFIX + finalId]);
+    assert.deepStrictEqual([writes, trashed, logs.length], [0, 0, 0]);
+    LockService.getScriptLock = originalLock;
     const saved = ArchiveController.archiveStep_writeAndLog(payload);
     assert.strictEqual(saved.status, STATUS.COMPLETED);
     assert.match(saved.warning, /Rekap belum/);
@@ -764,6 +904,31 @@ test('Penghapusan arsip menjaga file sumber terpisah dan tetap memperbarui log s
     [ConfigRepository.getArchiveLog, ConfigRepository.decrementArchiveLogRows,
       ConfigRepository.deleteArchiveLog, CacheHelper.getConfig, CacheHelper.invalidate,
       SpreadsheetService.deleteArchiveRowAndReorder, SpreadsheetService.updateRekapSummary] = original;
+  }
+});
+
+test('Pemeriksaan otomatis mendeteksi perubahan folder tanpa mengambil lock penulisan', () => {
+  const original = [CacheHelper.getConfig, ConfigRepository.getSubActivitiesForSync,
+    global.buildSyncSubActivityEntries_, LockService.getScriptLock];
+  try {
+    const activity = { activity_id: 'A', target_folder_id: 'root' };
+    mockFiles.root = { getId: () => 'root' };
+    const sub = { folder_id: 'F', sub_activity_name: 'Kelas', folder_path: 'Tahun > Kelas', is_active: true };
+    CacheHelper.getConfig = () => ({ activities: [activity] });
+    ConfigRepository.getSubActivitiesForSync = () => [sub];
+    global.buildSyncSubActivityEntries_ = () => [{
+      folder: { getId: () => 'F', getName: () => 'Kelas' }, folderPath: 'Kelas'
+    }];
+    LockService.getScriptLock = () => { throw new Error('Lock tidak boleh diminta'); };
+    const request = { year: '2026', activityId: 'A', _sessionId: makeSession('user'), checkOnly: true };
+    assert.strictEqual(SubActivityController.syncSubActivities(request).needsSync, false);
+    sub.sub_activity_name = 'Nama lama';
+    assert.strictEqual(SubActivityController.syncSubActivities(request).needsSync, true);
+    assert.throws(() => SubActivityController.syncSubActivities({ ...request, _sessionId: '' }), /Sesi/);
+    assert.throws(() => SubActivityController.syncSubActivities({ ...request, checkOnly: false }), /Lock tidak boleh/);
+  } finally {
+    [CacheHelper.getConfig, ConfigRepository.getSubActivitiesForSync,
+      global.buildSyncSubActivityEntries_, LockService.getScriptLock] = original;
   }
 });
 
@@ -914,6 +1079,52 @@ test('WorkspaceController.resetWorkspace mencatat audit sebelum menghapus config
     SettingsController.resetWorkspace = origReset;
     global.bumpVersion = origBump;
     global.requireAdmin_ = origAdmin;
+  }
+});
+
+test('File identik bisa dicatat setelah persetujuan tanpa mengabaikan ID yang sudah tercatat', () => {
+  const original = [Drive.Files.list, global.archiveRegistrationIndex_];
+  const info = { id: 'file-a', name: 'Lama.pdf', inTarget: true, sha256Checksum: 'same' };
+  const index = { logs: {}, byFileId: { 'file-b': { rowNumber: 9 } }, unlinkedNames: new Set() };
+  try {
+    global.archiveRegistrationIndex_ = () => index;
+    Drive.Files.list = () => ({ files: [{ id: 'file-b', sha256Checksum: 'same' }] });
+    assert.throws(() => verifyArchiveDestination_(info, 'folder', {}, {}), /identik/);
+    assert.doesNotThrow(() => verifyArchiveDestination_(info, 'folder', {}, {}, true));
+    index.byFileId[info.id] = { rowNumber: 10 };
+    assert.throws(() => verifyArchiveDestination_(info, 'folder', {}, {}, true), /sudah tercatat/);
+  } finally {
+    [Drive.Files.list, global.archiveRegistrationIndex_] = original;
+  }
+});
+
+test('File lama dengan baris spreadsheet tanpa riwayat dipulihkan sebelum dihapus', () => {
+  const original = [ConfigRepository.getArchiveLogByFileId, ConfigRepository.getArchiveLog,
+    global._resolveArchiveContext_, global.requireWithinWorkspace_, global.archiveRegistrationIndex_,
+    global.repairArchiveHistory_, Drive.Files.get, ArchiveController._deleteArchiveCore_, global.auditAction_, global.bumpVersion];
+  const id = 'f'.repeat(30);
+  const folder = 'd'.repeat(30);
+  let repaired = 0;
+  let deleted = 0;
+  try {
+    ConfigRepository.getArchiveLogByFileId = () => null;
+    ConfigRepository.getArchiveLog = () => ({ archive_id: 'ARC-1', final_file_id: id });
+    global._resolveArchiveContext_ = () => ({ year: 2026, activity: {}, subActivity: { folder_id: folder } });
+    global.requireWithinWorkspace_ = () => {};
+    global.archiveRegistrationIndex_ = () => ({ byFileId: { [id]: {} }, logs: {}, unlinkedNames: new Set() });
+    global.repairArchiveHistory_ = () => { repaired++; return { archiveId: 'ARC-1' }; };
+    Drive.Files.get = () => ({ id, name: 'lama.pdf', mimeType: 'application/pdf', parents: [folder] });
+    ArchiveController._deleteArchiveCore_ = () => { deleted++; return { success: true }; };
+    global.auditAction_ = global.bumpVersion = () => {};
+    const result = DriveController.trashArchiveFile({ _sessionId: makeSession('admin'), fileId: id,
+      year: 2026, activityId: 'A', subActivityId: 'S' });
+    assert.ok(result.success);
+    assert.equal(repaired, 1);
+    assert.equal(deleted, 1);
+  } finally {
+    [ConfigRepository.getArchiveLogByFileId, ConfigRepository.getArchiveLog,
+      global._resolveArchiveContext_, global.requireWithinWorkspace_, global.archiveRegistrationIndex_,
+      global.repairArchiveHistory_, Drive.Files.get, ArchiveController._deleteArchiveCore_, global.auditAction_, global.bumpVersion] = original;
   }
 });
 

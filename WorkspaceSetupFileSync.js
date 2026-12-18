@@ -11,11 +11,12 @@ function extractDriveFileIdFromDetailValue_(value) {
 }
 
 function buildExistingDetailSyncIndex_(listing) {
-  const index = { byFileId: {}, byItemNumber: {} };
+  const index = { byFileId: Object.create(null), byItemNumber: {}, unlinkedNames: new Set() };
   (listing && listing.rows || []).forEach(function (row) {
     const metadata = row.metadata || {};
-    const fileId = extractDriveFileIdFromDetailValue_(metadata.lokasi_simpan);
+    const fileId = row.fileId || extractDriveFileIdFromDetailValue_(metadata.lokasi_simpan);
     if (fileId) index.byFileId[fileId] = row;
+    else if (metadata.lokasi_simpan) index.unlinkedNames.add(String(metadata.lokasi_simpan).trim());
     const rawItemNumber = String(metadata.nomor_item_arsip || '').trim();
     if (!rawItemNumber) return;
     try {
@@ -108,6 +109,7 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
       const detailListing = SpreadsheetService.listExistingArchiveRows(activity, subActivity);
       const detailIndex = buildExistingDetailSyncIndex_(detailListing);
       const pendingItemNumbers = Object.assign({}, detailIndex.byItemNumber);
+      const hashes = new Set();
       let refreshSummary = false;
       let pageToken = null;
 
@@ -121,12 +123,13 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
         try {
           result = Drive.Files.list({
             q: "'" + subActivity.folder_id + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-            fields: 'nextPageToken, files(id, name, mimeType, webViewLink)',
+            fields: 'nextPageToken, incompleteSearch, files(id, name, mimeType, webViewLink, sha256Checksum)',
             pageSize: 1000,
             pageToken: pageToken,
             supportsAllDrives: true,
             includeItemsFromAllDrives: true
           });
+          if (result.incompleteSearch || !Array.isArray(result.files)) throw new Error('Daftar Drive belum lengkap.');
         } catch (error) {
           scanErrors++;
           wsPushReport_(report, 'warning', 'Gagal membaca folder ' + subActivity.sub_activity_name + ': ' + error.message);
@@ -135,6 +138,10 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
 
         const metadataList = [];
         const filesToWrite = [];
+        const candidates = !pageToken && result.nextPageToken ? archiveFolderChecksums_(subActivity.folder_id) : result.files;
+        candidates.forEach(file => {
+          if (file.sha256Checksum && detailIndex.byFileId[file.id]) hashes.add(file.sha256Checksum);
+        });
         (result.files || []).forEach(function (file) {
           if (file.mimeType === 'application/vnd.google-apps.shortcut') return;
           if (!isImportableExistingArchiveFileName_(file.name)) {
@@ -159,7 +166,8 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
             return;
           }
 
-          const existingLog = existingKeys['file:' + file.id] || null;
+          const log = existingKeys['file:' + file.id];
+          const existingLog = log && log.status !== STATUS.FAILED ? log : null;
           const existingDetailRow = detailIndex.byFileId[file.id] || null;
           const action = resolveExistingArchiveSyncAction_(existingLog, existingDetailRow);
           if (action === 'SKIP') {
@@ -180,6 +188,12 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
             return;
           }
 
+          if (detailIndex.unlinkedNames.has(file.name.trim()) ||
+              (file.sha256Checksum && hashes.has(file.sha256Checksum))) {
+            conflicts++;
+            wsPushReport_(report, 'warning', 'Periksa berkas yang mungkin sudah tercatat: ' + file.name);
+            return;
+          }
           if (pendingItemNumbers[itemNumber]) {
             conflicts++;
             wsPushReport_(
@@ -191,6 +205,7 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
             return;
           }
 
+          if (file.sha256Checksum) hashes.add(file.sha256Checksum);
           pendingItemNumbers[itemNumber] = { pendingFileId: file.id };
           metadataList.push(metadata);
           filesToWrite.push({ file: file, existingLog: existingLog, action: action });

@@ -583,6 +583,11 @@ const SpreadsheetService = {
     const headerColumns = getDetailColumnMap_(sheet, width);
     const rowCount = noteRow - startRow;
     const values = sheet.getRange(startRow, 1, rowCount, width).getDisplayValues();
+    // Nama tampilan kolom Lokasi Simpan sering berbeda dari URL berkas.
+    const locationCol = headerColumns.lokasi_simpan || DETAIL_FALLBACK_START_COL + DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
+    const locations = sheet.getRange(startRow, locationCol, rowCount, 1);
+    const links = locations.getRichTextValues();
+    const formulas = locations.getFormulas();
     const rows = [];
 
     values.forEach(function (row, index) {
@@ -591,10 +596,15 @@ const SpreadsheetService = {
         const col = headerColumns[field] || (DETAIL_FALLBACK_START_COL + fallbackIndex);
         metadata[field] = sanitizeCellValue_(row[col - 1] || '');
       });
-      if (!hasMeaningfulDetailData_(metadata)) return;
+      const link = links[index][0];
+      const fileId = extractDriveFileIdFromDetailValue_(link && link.getLinkUrl()) ||
+        extractDriveFileIdFromDetailValue_(formulas[index][0]) ||
+        extractDriveFileIdFromDetailValue_(metadata.lokasi_simpan);
+      if (!fileId && !hasMeaningfulDetailData_(metadata)) return;
 
       rows.push({
         rowNumber: startRow + index,
+        fileId: fileId,
         metadata: metadata
       });
     });

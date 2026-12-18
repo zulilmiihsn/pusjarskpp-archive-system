@@ -72,10 +72,15 @@
     }
 
     try {
-      const result = await api('syncSubActivities', {
-        activityId: activity.activity_id,
-        year: state.bootstrap.settings.currentYear
-      });
+      const payload = { activityId: activity.activity_id, year: state.bootstrap.settings.currentYear };
+      if (isSilent) {
+        const check = await api('syncSubActivities', { ...payload, checkOnly: true });
+        // Klik manual saat pemeriksaan berlangsung tetap meminta sinkronisasi penuh.
+        if (_syncIsSilent && (!check.needsSync || state.view !== 'activity_detail' ||
+            state.selectedActivityId !== payload.activityId)) return;
+        if (isGuest() || state.bootstrap?.settings?.currentYear !== payload.year) return;
+      }
+      const result = await api('syncSubActivities', payload);
 
       // Selalu terapkan bootstrap terbaru, walau result.updated=false.
       // `updated` cuma menandai apakah sheet berubah DI sync ini — bukan apakah
@@ -444,11 +449,8 @@
         showProcessToast('Folder berhasil dibuat di Drive. Menyelaraskan data...', true);
         
         // Wait for the drive sync to complete before closing
-        try {
-          await syncDrive_(activity, true);
-        } catch (syncErr) {
-          console.warn('Silent sync error after parent folder creation:', syncErr);
-        }
+        // createParentFolder sudah menyinkronkan folder di server.
+        if (!res?.bootstrap) await syncDrive_(activity, false);
 
         btn.innerHTML = origText;
         btn.disabled = false;

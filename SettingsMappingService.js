@@ -70,58 +70,61 @@ const SettingsMappingImpl_ = {
     Validator.requireString(payload.subActivityId, 'Sub Activity ID');
     Validator.requireId(payload.folderId, 'Folder ID');
 
-    const config = CacheHelper.getConfig(year);
-    const activity = ConfigService.findActivity(config, payload.activityId);
-    if (!activity) throw new Error('Kegiatan tidak ditemukan.');
-    const previous = ConfigService.findSubActivity(config, payload.activityId, payload.subActivityId);
-    if (!previous) throw new Error('Sub-kegiatan tidak ditemukan.');
+    const subActivity = withLock_(() => {
+      const config = CacheHelper.getConfig(year);
+      const activity = ConfigService.findActivity(config, payload.activityId);
+      if (!activity) throw new Error('Kegiatan tidak ditemukan.');
+      const previous = ConfigService.findSubActivity(config, payload.activityId, payload.subActivityId);
+      if (!previous) throw new Error('Sub-kegiatan tidak ditemukan.');
 
-    const projected = Object.assign({}, previous, {
-      folder_id: payload.folderId,
-      target_sheet_name: payload.targetSheetName === undefined ? previous.target_sheet_name : payload.targetSheetName,
-      sub_activity_name: payload.subActivityName === undefined ? previous.sub_activity_name : payload.subActivityName,
-      spreadsheet_file_id: payload.spreadsheetFileId === undefined
-        ? previous.spreadsheet_file_id
-        : payload.spreadsheetFileId
-    });
-    const projectedConfig = Object.assign({}, config, {
-      subActivities: config.subActivities.map(function (sub) {
-        return sub === previous ? projected : sub;
-      })
-    });
-    assertArchiveContextMappingInvariant_(projectedConfig, year, activity, projected);
+      const projected = Object.assign({}, previous, {
+        folder_id: payload.folderId,
+        target_sheet_name: payload.targetSheetName === undefined ? previous.target_sheet_name : payload.targetSheetName,
+        sub_activity_name: payload.subActivityName === undefined ? previous.sub_activity_name : payload.subActivityName,
+        spreadsheet_file_id: payload.spreadsheetFileId === undefined
+          ? previous.spreadsheet_file_id
+          : payload.spreadsheetFileId
+      });
+      const projectedConfig = Object.assign({}, config, {
+        subActivities: config.subActivities.map(function (sub) {
+          return sub === previous ? projected : sub;
+        })
+      });
+      assertArchiveContextMappingInvariant_(projectedConfig, year, activity, projected);
 
-    if (payload.targetSheetName && payload.targetSheetName !== previous.target_sheet_name) {
-      SpreadsheetService.renameSubActivitySheet(activity, previous.target_sheet_name, payload.targetSheetName, previous);
-    }
+      if (payload.targetSheetName && payload.targetSheetName !== previous.target_sheet_name) {
+        SpreadsheetService.renameSubActivitySheet(activity, previous.target_sheet_name, payload.targetSheetName, previous);
+      }
 
-    const updated = ConfigRepository.updateSubActivityMapping({
-      year: year, activityId: payload.activityId, subActivityId: payload.subActivityId,
-      folderId: payload.folderId,
-      folderPath: payload.folderPath,
-      targetSheetName: payload.targetSheetName,
-      formalArchiveName: payload.formalArchiveName,
-      noFolder: payload.noFolder,
-      sortOrder: payload.sortOrder,
-      defaultKodeKlasifikasi: payload.defaultKodeKlasifikasi,
-      mappingStatus: payload.mappingStatus || inferSubActivityMappingStatus_({
-        sub_activity_name: payload.subActivityName,
-        formal_archive_name: payload.formalArchiveName,
-        target_sheet_name: payload.targetSheetName
-      }),
-      mappingNote: payload.mappingNote,
-      rekapRowNumber: payload.rekapRowNumber,
-      subActivityName: payload.subActivityName,
-      parentFolderId: payload.parentFolderId,
-      parentFolderName: payload.parentFolderName,
-      parentFolderPath: payload.parentFolderPath,
-      spreadsheetFileId: payload.spreadsheetFileId
+      const updated = ConfigRepository.updateSubActivityMapping({
+        year: year, activityId: payload.activityId, subActivityId: payload.subActivityId,
+        folderId: payload.folderId,
+        folderPath: payload.folderPath,
+        targetSheetName: payload.targetSheetName,
+        formalArchiveName: payload.formalArchiveName,
+        noFolder: payload.noFolder,
+        sortOrder: payload.sortOrder,
+        defaultKodeKlasifikasi: payload.defaultKodeKlasifikasi,
+        mappingStatus: payload.mappingStatus || inferSubActivityMappingStatus_({
+          sub_activity_name: payload.subActivityName,
+          formal_archive_name: payload.formalArchiveName,
+          target_sheet_name: payload.targetSheetName
+        }),
+        mappingNote: payload.mappingNote,
+        rekapRowNumber: payload.rekapRowNumber,
+        subActivityName: payload.subActivityName,
+        parentFolderId: payload.parentFolderId,
+        parentFolderName: payload.parentFolderName,
+        parentFolderPath: payload.parentFolderPath,
+        spreadsheetFileId: payload.spreadsheetFileId
+      });
+      SpreadsheetService.ensureSubActivitySheet(activity, updated);
+      SpreadsheetService.updateRekapSubActivityIdentity(activity, previous, updated);
+      SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
+      CacheHelper.invalidate(year);
+      return updated;
     });
-    SpreadsheetService.ensureSubActivitySheet(activity, updated);
-    SpreadsheetService.updateRekapSubActivityIdentity(activity, previous, updated);
-    SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
-    CacheHelper.invalidate(year);
-    return { subActivity: updated, bootstrap: this.getBootstrap() };
+    return { subActivity: subActivity, bootstrap: this.getBootstrap() };
   },
 
   batchUpdateSubActivityMappings: function (payload) {

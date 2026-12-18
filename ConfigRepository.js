@@ -149,7 +149,7 @@ const ConfigRepository = {
   // Map cleanId(final_file_id) -> { archive_id, year } untuk seluruh log (skip DRAFT),
   // dibangun dalam SATU baca sheet. Hilangkan N+1 getArchiveLogByFileId saat cascade trash.
   // Last-wins (top-down) menyamai getArchiveLogByFileId yang bottom-up-first.
-  getArchiveLogFileIdMap: function() {
+  getArchiveLogFileIdMap: function(completedOnly) {
     const ss = this.getConfigSpreadsheet();
     const sheet = ss.getSheetByName(CONFIG_SHEETS.ARCHIVE_LOG);
     if (!sheet) return {};
@@ -161,11 +161,15 @@ const ConfigRepository = {
     const archiveCol = headers.indexOf('archive_id');
     const yearCol = headers.indexOf('year');
     const statusCol = headers.indexOf('status');
+    if (completedOnly && [fileCol, archiveCol, statusCol].includes(-1)) throw new Error('Kolom riwayat arsip belum lengkap.');
     if (fileCol === -1 || archiveCol === -1) return {};
-    const data = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+    // Hindari pembacaan kolom metadata_json yang besar untuk setiap halaman folder.
+    const width = Math.max(fileCol, archiveCol, yearCol, statusCol) + 1;
+    const data = sheet.getRange(2, 1, lastRow - 1, width).getDisplayValues();
     const map = {};
     data.forEach(function (r) {
       if (statusCol !== -1 && r[statusCol] === STATUS.DRAFT) return;
+      if (completedOnly && ![STATUS.COMPLETED, 'SUCCESS'].includes(r[statusCol])) return;
       const fid = cleanId_(r[fileCol] || '');
       if (!fid) return;
       map[fid] = { archive_id: r[archiveCol], year: yearCol !== -1 ? r[yearCol] : '' };

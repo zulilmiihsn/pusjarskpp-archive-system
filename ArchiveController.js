@@ -223,8 +223,9 @@ const ArchiveController = {
     return withLock_(() => {
       const year = payload.year || ConfigService.getSettings().currentYear || DEFAULT_YEAR;
       const sourceFileId = ConfigRepository.deleteDraftLog(payload.archiveId);
+      // Draf tanpa lampiran juga dapat dihapus. Nilai balik hanya berisi ID lampiran.
+      CacheHelper.invalidate(year);
       if (sourceFileId) {
-        CacheHelper.invalidate(year);
         if (DriveService._isFileUnderInbox_(sourceFileId, year)) {
           try {
             DriveApp.getFileById(sourceFileId).setTrashed(true);
@@ -335,6 +336,10 @@ const ArchiveController = {
       const targetFolderId = payload.targetFolderId || subActivity.folder_id;
       const targetFolder = DriveApp.getFolderById(cleanId_(targetFolderId));
       const targetFolderInfo = getArchiveTargetFolderInfo_(targetFolder);
+      requireWithinWorkspace_(targetFolderId, logContext.year, [subActivity.folder_id]);
+      const source = inspectArchiveFile_(sourceFile.getId(), targetFolderId);
+      if (source.inTarget) verifyArchiveDestination_(source, targetFolderId, activity, subActivity);
+      else checkArchiveContent_(source, targetFolderId);
       const finalFile = DriveService.copyToFinalFolder(sourceFile, targetFolderId, metadata.lokasi_simpan, payload.year);
 
       metadata.lokasi_simpan = finalFile.getName();
@@ -406,6 +411,7 @@ const ArchiveController = {
   finalizeArchive: function (payload) {
     payload = payload || {};
     requireAuth_(payload);
+    if (payload.repairHistoryOnly === true) return repairArchiveHistory_(payload, _resolveArchiveContext_(payload));
     const ctx = _resolveArchiveContext_(payload);
     const year = ctx.year, config = ctx.config, activity = ctx.activity, subActivity = ctx.subActivity;
 
@@ -528,8 +534,16 @@ const ArchiveController = {
     // dari client wajib dibatasi ke workspace portal sebelum DriveApp dipanggil.
     const sourceFile = requireReadableArchiveSource_(payload.sourceFileId);
     requireWithinWorkspace_(payload.targetFolderId, payload.year);
+    if (payload.activityId || payload.subActivityId || payload.recoverExisting) {
+      const ctx = _resolveArchiveContext_(payload);
+      requireWithinWorkspace_(payload.targetFolderId, ctx.year, [ctx.subActivity.folder_id]);
+    }
 
-    const finalFile = DriveService.copyToFinalFolder(
+    const info = inspectArchiveFile_(sourceFile.getId(), payload.targetFolderId);
+    if (payload.recoverExisting && !info.inTarget) throw new Error('Berkas sudah berpindah. Segarkan folder arsip.');
+    if (!info.inTarget) checkArchiveContent_(info, payload.targetFolderId);
+    // Berkas yang sudah di folder tujuan baru boleh diganti namanya setelah pemeriksaan di dalam lock.
+    const finalFile = info.inTarget ? sourceFile : DriveService.copyToFinalFolder(
       sourceFile, payload.targetFolderId, payload.finalFileName, payload.year || ''
     );
 
@@ -554,12 +568,14 @@ const ArchiveController = {
     Validator.requireString(payload.finalFileId, 'Final File ID');
     Validator.requireString(payload.sourceFileId, 'Source File ID');
 
+    const targetFolderId = payload.targetFolderId || subActivity.folder_id;
+    requireWithinWorkspace_(targetFolderId, year, [subActivity.folder_id]);
     _requirePendingCopy_(payload.finalFileId);
-    if (payload.targetFolderId) requireWithinWorkspace_(payload.targetFolderId, year);
 
     const finalFile = DriveApp.getFileById(cleanId_(payload.finalFileId));
     const metadata = payload.metadata || {};
-    const createdBy = payload.createdBy || '';
+    const archiveUser = AuthService.getCurrentUser(payload);
+    const createdBy = archiveUser.displayName || archiveUser.username || '';
     const autoItemNumber = payload.autoItemNumber === true || getArchiveItemNumberMode_(metadata) === 'AUTO';
     metadata._nomor_item_arsip_mode = autoItemNumber ? 'AUTO' : 'MANUAL';
 
@@ -572,6 +588,11 @@ const ArchiveController = {
         // Konsumsi penanda di dalam lock sebelum menulis. Permintaan ganda tidak boleh
         // menyimpan atau membersihkan file yang sudah diproses permintaan pertama.
         const marker = _requirePendingCopy_(payload.finalFileId);
+        const info = inspectArchiveFile_(finalFile.getId(), targetFolderId);
+        verifyArchiveDestination_(info, targetFolderId, activity, subActivity,
+          payload.recoverExisting === true && payload.sourceFileId === payload.finalFileId && payload.allowIdenticalContent === true);
+        const fields = ctx.config.fields.filter(field => field.activity_id === activity.activity_id && isTrue_(field.is_visible_in_form));
+        Validator.requireMetadata(metadata, fields);
         PropertiesService.getScriptProperties().deleteProperty(PENDING_COPY_PREFIX + finalFile.getId());
         claimed = true;
         disposable = marker.startsWith('copy:');
@@ -584,7 +605,6 @@ const ArchiveController = {
         }
 
         Object.assign(metadata, buildArchiveLocationMetadata_(activity, subActivity));
-        const targetFolderId = payload.targetFolderId || subActivity.folder_id;
         const targetFolder = DriveApp.getFolderById(cleanId_(targetFolderId));
         const requestedName = MetadataService.buildFinalFileName(metadata, finalFile.getName());
         const expectedFileName = getUniqueFileName_(targetFolder, requestedName, finalFile.getId());
@@ -630,7 +650,15 @@ const ArchiveController = {
       logWarning = result.logWarning || '';
       // sukses: salinan kini ter-log, bukan yatim
     } catch (error) {
-      if (!claimed) throw error;
+      if (!claimed) {
+        // Hanya timeout sebelum penanda diambil yang aman untuk dicoba ulang.
+        if (/lock timeout/i.test(String(error.message || error))) {
+          const busy = new Error('Penyimpanan masih antre. File sudah ada di Drive, tetapi detail belum ditulis.');
+          busy.errorCode = 'ARCHIVE_LOCK_BUSY';
+          throw busy;
+        }
+        throw error;
+      }
       // Rollback: trash file dari step 2.
       if (disposable && error.errorCode !== 'ARCHIVE_WRITE_UNCERTAIN') {
         try { finalFile.setTrashed(true); } catch (cleanupErr) {
@@ -1498,6 +1526,91 @@ function sweepOrphanPendingCopies_() {
     }
   });
   return swept;
+}
+
+// Identitas arsip mengikuti ID pada tautan Drive. Nomor dan nama saja tidak unik.
+function archiveRegistrationIndex_(activity, subActivity) {
+  const listing = SpreadsheetService.listExistingArchiveRows(activity, subActivity);
+  const index = buildExistingDetailSyncIndex_(listing);
+  index.logs = ConfigRepository.getArchiveLogFileIdMap(true);
+  index.spreadsheetId = listing.spreadsheetId;
+  index.missingSheet = !!listing.missingSheet;
+  return index;
+}
+
+function archiveRegistrationState_(index, file) {
+  if (index.missingSheet) return 'UNKNOWN';
+  const logged = !!index.logs[file.id];
+  if (index.byFileId[file.id]) return logged ? 'REGISTERED' : 'DETAIL_ONLY';
+  if (logged || index.unlinkedNames.has(String(file.name || '').trim())) return 'CHECK';
+  return 'MISSING';
+}
+
+function inspectArchiveFile_(fileId, targetFolderId) {
+  const info = Drive.Files.get(cleanId_(fileId), {
+    fields: 'id,name,parents,trashed,mimeType,sha256Checksum', supportsAllDrives: true
+  });
+  if (!info || info.trashed || !ALLOWED_MIME_TYPES.includes(info.mimeType)) {
+    throw new Error('Berkas tidak tersedia atau jenisnya tidak didukung.');
+  }
+  info.inTarget = (info.parents || []).includes(cleanId_(targetFolderId));
+  return info;
+}
+
+function archiveFolderChecksums_(targetFolderId) {
+  return listAllChildren_(
+    "'" + cleanId_(targetFolderId) + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+    'nextPageToken, files(id,sha256Checksum)'
+  );
+}
+
+function checkArchiveContent_(info, targetFolderId, index) {
+  if (!info.sha256Checksum) return;
+  const files = archiveFolderChecksums_(targetFolderId);
+  const duplicate = files.some(file => file.id !== info.id && file.sha256Checksum === info.sha256Checksum &&
+    (!index || index.byFileId[file.id] || index.logs[file.id]));
+  if (duplicate) {
+    const duplicateError = new Error('Isi berkas identik dengan file lain di folder ini. Periksa Riwayat atau pilih Pulihkan pada file yang belum tercatat.');
+    duplicateError.errorCode = 'ARCHIVE_DUPLICATE';
+    throw duplicateError;
+  }
+}
+
+function verifyArchiveDestination_(info, targetFolderId, activity, subActivity, allowIdenticalContent) {
+  if (!info.inTarget) throw new Error('Lokasi berkas berubah. Segarkan folder arsip.');
+  const index = archiveRegistrationIndex_(activity, subActivity);
+  const status = archiveRegistrationState_(index, info);
+  if (status !== 'MISSING') {
+    const conflict = new Error('Berkas sudah tercatat atau statusnya belum pasti. Periksa lembar detail dan Riwayat.');
+    conflict.errorCode = 'ARCHIVE_WRITE_UNCERTAIN';
+    throw conflict;
+  }
+  if (!allowIdenticalContent) checkArchiveContent_(info, targetFolderId, index);
+}
+
+function repairArchiveHistory_(payload, ctx) {
+  const actor = requireAuth_(payload);
+  const { activity, subActivity, year } = ctx;
+  const folderId = payload.targetFolderId || subActivity.folder_id;
+  Validator.requireId(payload.sourceFileId, 'File ID');
+  requireWithinWorkspace_(folderId, year, [subActivity.folder_id]);
+  return withLock_(function () {
+    const file = inspectArchiveFile_(payload.sourceFileId, folderId);
+    const index = archiveRegistrationIndex_(activity, subActivity);
+    if (!file.inTarget || archiveRegistrationState_(index, file) !== 'DETAIL_ONLY') {
+      throw new Error('Status berkas berubah. Segarkan folder sebelum memulihkan riwayat.');
+    }
+    const row = index.byFileId[file.id];
+    const log = buildSyncedArchiveLog_(year, activity, subActivity, file, row.metadata, {
+      spreadsheetId: index.spreadsheetId, rowNumber: row.rowNumber
+    });
+    log.target_folder_id = folderId;
+    log.target_folder_name = DriveApp.getFolderById(folderId).getName();
+    log.created_by = actor.displayName || actor.username;
+    ConfigRepository.appendArchiveLog(log);
+    CacheHelper.invalidate(year);
+    return { archiveId: log.archive_id, status: STATUS.COMPLETED };
+  }, 30000);
 }
 
 function _resolveArchiveContext_(payload) {

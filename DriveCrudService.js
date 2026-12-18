@@ -44,7 +44,7 @@ const DriveCrudImpl_ = {
 
     const listOptions = {
       q: "'" + cleanId_(folderId) + "' in parents and trashed=false",
-      fields: "nextPageToken,files(id,name,mimeType,size,webViewLink,createdTime,modifiedTime)",
+      fields: "nextPageToken,files(id,name,mimeType,size,webViewLink,createdTime,modifiedTime,sha256Checksum)",
       pageSize: pageSize,
       orderBy: "folder,name_natural",
       supportsAllDrives: true,
@@ -61,6 +61,7 @@ const DriveCrudImpl_ = {
       if (item.mimeType === DRIVE_FOLDER_MIME_TYPE) {
         folders.push(dto);
       } else {
+        if (item.sha256Checksum) dto.sha256Checksum = item.sha256Checksum;
         files.push(dto);
       }
     });
