@@ -535,19 +535,69 @@ test('ParseEngine.analyze - tanggal polos di body (tanda tangan gambar) tetap te
   assert.strictEqual(r.fields.tanggal.value, '2025-12-13');
 });
 
+test('ParseEngine.analyze - uraian berhenti di label field berikutnya (export OCR tanpa baris kosong)', () => {
+  // Export Google Drive menghilangkan baris kosong, jadi Perihal tidak boleh
+  // menelan baris Kode/Sifat/isi surat sesudahnya.
+  const txt = 'LEMBAGA ADMINISTRASI NEGARA\nNomor: 123/P.4/HK.01/2026\nPerihal: Undangan Rapat Koordinasi\nKode: HK.01\nSifat dokumen: Terbatas\nSehubungan dengan program pelatihan tahun 2026.';
+  const r = ParseEngine.analyze(txt, 'surat.pdf', {});
+  assert.ok(r.fields.uraian_informasi_item, 'uraian harus terisi');
+  assert.strictEqual(r.fields.uraian_informasi_item.value, 'Undangan Rapat Koordinasi');
+});
+
+test('ParseEngine.analyze - sifat dokumen terbaca sebagai klasifikasi akses', () => {
+  const txt = 'Lembaga Administrasi Negara\nNomor: 123/P.4/HK.01/2026\nSifat dokumen: Terbatas\nPerihal: Undangan rapat';
+  const r = ParseEngine.analyze(txt, 'surat.pdf', {});
+  assert.ok(r.fields.klasifikasi_akses, 'klasifikasi_akses harus terisi dari label Sifat dokumen');
+  assert.strictEqual(r.fields.klasifikasi_akses.value, 'Terbatas');
+});
+
+test('ParseEngine.analyze - kepada tidak menelan baris di Tempat', () => {
+  // Meniru export OCR Google: baris kosong hilang, "di Tempat" menempel di baris penerima.
+  const txt = [
+    'LEMBAGA ADMINISTRASI NEGARA',
+    'PUSAT PENGEMBANGAN KOMPETENSI',
+    'Nomor: 123/P.4/HK.01/2026',
+    'Jakarta, 15 Januari 2026',
+    'Kepada Yth. Kepala Bagian Umum di Tempat',
+    'Perihal: Undangan Rapat Koordinasi Program Pelatihan',
+    'Kode: HK.01',
+    'Sifat dokumen: Terbatas',
+    'Sehubungan dengan pelaksanaan program pelatihan tahun 2026,',
+    'dengan ini dimohon kehadiran Bapak/Ibu pada rapat koordinasi',
+    'yang akan dilaksanakan pada hari Senin, 26 Januari 2026 pukul 09.00 WIB.',
+    'Demikian disampaikan, atas perhatian Bapak/Ibu diucapkan terima kasih.',
+    'Kepala Pusat,',
+    'Tanda tangan elektronik',
+    'Dr. Uji Coba, S.E.'
+  ].join('\n');
+  const r = ParseEngine.analyze(txt, 'surat.pdf', {});
+  assert.ok(r.fields.kepada, 'kepada harus terisi');
+  assert.strictEqual(r.fields.kepada.value, 'Kepala Bagian Umum');
+  assert.strictEqual(r.fields.uraian_informasi_item.value, 'Undangan Rapat Koordinasi Program Pelatihan');
+});
+
 // --- Ekstraksi isi dokumen via konversi (OCR/convert) untuk autofill ---
 
 function fakeFile(id, sizeBytes) {
   return { getId: () => id, getSize: () => sizeBytes || 1000, getName: () => 'surat.pdf' };
 }
 
-test('extractTextViaConversion_ - PDF: OCR id, baca teks, hapus doc sementara', () => {
+test('extractTextViaConversion_ - PDF kecil dengan teks: jalur cepat text_id, hapus doc sementara', () => {
   global._driveMock.copyResult = { id: 'tmp-doc-1' };
   global._driveMock.exportText = 'LAN RI Kalimantan Timur\nNomor: 100/AB.02/2025';
   const out = extractTextViaConversion_(fakeFile('file-1'), 'application/pdf');
-  assert.strictEqual(out.method, 'ocr_id');
+  assert.strictEqual(out.method, 'text_id');
   assert.ok(out.text.indexOf('Kalimantan Timur') >= 0, 'harus mengembalikan teks hasil export');
   assert.deepStrictEqual(global._driveMock.removed, ['tmp-doc-1'], 'doc sementara wajib dihapus');
+});
+
+test('extractTextViaConversion_ - PDF tanpa teks: fallback ke OCR id', () => {
+  global._driveMock.copyResult = { id: 'tmp-doc-1b' };
+  global._driveMock.exportText = '';
+  const out = extractTextViaConversion_(fakeFile('file-1b'), 'application/pdf');
+  assert.strictEqual(out.method, 'ocr_id');
+  assert.strictEqual(out.text, '');
+  assert.ok(global._driveMock.removed.length >= 2, 'kedua salinan sementara wajib dihapus');
 });
 
 test('extractTextViaConversion_ - Word: convert tanpa OCR', () => {

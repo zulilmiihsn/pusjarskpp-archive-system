@@ -73,6 +73,9 @@ const ParseEngine = (function () {
     { re: /klasifikasi\s*(?:akses)?\s*[:.]?\s*rahasia/i, value: 'Rahasia', score: 0.95 },
     { re: /klasifikasi\s*(?:akses)?\s*[:.]?\s*terbatas/i, value: 'Terbatas', score: 0.9 },
     { re: /klasifikasi\s*(?:akses)?\s*[:.]?\s*(?:biasa|umum|terbuka)/i, value: 'Terbuka', score: 0.9 },
+    { re: /sifat\s+dokumen\s*[:.]?\s*rahasia/i, value: 'Rahasia', score: 0.95 },
+    { re: /sifat\s+dokumen\s*[:.]?\s*terbatas/i, value: 'Terbatas', score: 0.9 },
+    { re: /sifat\s+dokumen\s*[:.]?\s*(?:biasa|umum|terbuka)/i, value: 'Terbuka', score: 0.9 },
     { re: /tingkat\s*akses\s*[:.]?\s*rahasia/i, value: 'Rahasia', score: 0.9 },
     { re: /tingkat\s*akses\s*[:.]?\s*terbatas/i, value: 'Terbatas', score: 0.85 },
     { re: /tidak\s+untuk\s+(?:disebarluaskan|umum|publik)/i, value: 'Terbatas', score: 0.7 },
@@ -84,7 +87,7 @@ const ParseEngine = (function () {
   ];
 
   // Uraian section-boundary keywords (where Perihal value stops)
-  const URAIAN_STOP = '\\b(?:Ke(?:pada)?|Lampiran|Yth|Nomor|Tanggal|Perihal|Hal|Lamp|Isi|Dengan)\\b';
+  const URAIAN_STOP = '\\b(?:Ke(?:pada)?|Kode|Klasifikasi|Sifat|Sehubungan|Lampiran|Yth|Nomor|Tanggal|Perihal|Hal|Lamp|Isi|Dengan)\\b';
 
   // Kamus Singkatan (Alias) untuk instansi & jabatan
   const INSTITUTION_ALIASES = [
@@ -417,7 +420,10 @@ const ParseEngine = (function () {
 
   function extractUraianScored_(text, structure, fileName, activity, subActivity) {
     const candidates = [];
-    const upperHalfText = text.substring(0, Math.floor(text.length * 0.5));
+    // Zona atas 60%, dipotong di akhir baris agar kata tidak terpotong di tengah.
+    const cutPos = Math.floor(text.length * 0.6);
+    const lastNl = text.lastIndexOf('\n', cutPos);
+    const upperHalfText = lastNl > 0 ? text.substring(0, lastNl) : text.substring(0, cutPos);
 
     // STRICT keyword-anchored patterns only
     const patterns = [
@@ -433,7 +439,16 @@ const ParseEngine = (function () {
       const p = patterns[i];
       const match = p.zone.match(p.re);
       if (match && match[1]) {
-        const value = cleanValue_(match[1]);
+        let value = cleanValue_(match[1]);
+        // OCR export sering menghilangkan baris kosong: potong di label field berikutnya.
+        const cutIdx = value.search(/\s+(?:Kode|Klasifikasi|Sifat|Sehubungan|Lampiran)\s*[:.]?\s/i);
+        if (cutIdx > 0) value = value.slice(0, cutIdx).trim();
+        if (value.length > 140) {
+          value = value.slice(0, 140);
+          const sp = value.lastIndexOf(' ');
+          if (sp > 80) value = value.slice(0, sp);
+          value = value.trim().replace(/\s*[.:\-]+$/, '');
+        }
         if (value.length >= 5) {
           candidates.push({ value: value, score: p.score, source: 'keyword_uraian_' + i, zone: 0 });
         }
@@ -524,22 +539,26 @@ const ParseEngine = (function () {
 
   function extractKepada_(text) {
     const candidates = [];
+    // Export OCR sering menggabung baris "di Tempat" ke baris penerima.
+    const cleanKepada = function (v) {
+      return cleanValue_(v).replace(/\s+di\s+tempat\.?$/i, '').trim();
+    };
 
     // "Kepada:" or "Yth." patterns
     const kepada = text.match(/(?:Kepada|Kpd)\s*[:.]?\s*(.+?)(?=\n|$)/i);
     if (kepada && kepada[1]) {
-      candidates.push({ value: cleanValue_(kepada[1]), score: 0.85, source: 'kepada', zone: 0 });
+      candidates.push({ value: cleanKepada(kepada[1]), score: 0.85, source: 'kepada', zone: 0 });
     }
 
     const yth = text.match(/Yth\.?\s*[:.]?\s*(.+?)(?=\n|$)/i);
     if (yth && yth[1]) {
-      candidates.push({ value: cleanValue_(yth[1]), score: 0.8, source: 'yth', zone: 0 });
+      candidates.push({ value: cleanKepada(yth[1]), score: 0.8, source: 'yth', zone: 0 });
     }
 
     // "Kepada Yth." combined
     const kepYth = text.match(/(?:Kepada|Kpd)\s+Yth\.?\s*[:.]?\s*(.+?)(?=\n|$)/i);
     if (kepYth && kepYth[1]) {
-      candidates.push({ value: cleanValue_(kepYth[1]), score: 0.9, source: 'kepada_yth', zone: 0 });
+      candidates.push({ value: cleanKepada(kepYth[1]), score: 0.9, source: 'kepada_yth', zone: 0 });
     }
 
     return rankCandidates_(candidates);

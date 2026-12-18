@@ -24,19 +24,13 @@ const PARSE_EXTRACT_MAX_BYTES = 25 * 1024 * 1024; // 25MB
  * @return {{text: string, method: string}}
  */
 function extractTextViaConversion_(file, mimeType) {
-  try {
-    const size = file.getSize ? file.getSize() : 0;
-    if (size && size > PARSE_EXTRACT_MAX_BYTES) return { text: '', method: 'skipped_too_large' };
-
-    const isPdf = (mimeType === 'application/pdf');
+  function convertOnce_(useOcr) {
     const resource = { mimeType: 'application/vnd.google-apps.document', name: 'tmp_parse' };
     const optArgs = { supportsAllDrives: true };
-    if (isPdf) optArgs.ocrLanguage = 'id'; // OCR untuk scan; PDF digital tetap terbaca
-
+    if (useOcr) optArgs.ocrLanguage = 'id';
     const copied = Drive.Files.copy(resource, cleanId_(file.getId()), optArgs);
     const docId = copied && copied.id;
-    if (!docId) return { text: '', method: 'conversion_failed' };
-
+    if (!docId) return '';
     let text = '';
     try {
       const token = ScriptApp.getOAuthToken();
@@ -51,7 +45,24 @@ function extractTextViaConversion_(file, mimeType) {
       try { Drive.Files.remove(docId, { supportsAllDrives: true }); }
       catch (e) { try { DriveApp.getFileById(docId).setTrashed(true); } catch (e2) {} }
     }
-    return { text: String(text || ''), method: isPdf ? 'ocr_id' : 'convert' };
+    return String(text || '');
+  }
+
+  try {
+    const size = file.getSize ? file.getSize() : 0;
+    if (size && size > PARSE_EXTRACT_MAX_BYTES) return { text: '', method: 'skipped_too_large' };
+
+    const isPdf = (mimeType === 'application/pdf');
+    if (!isPdf) return { text: convertOnce_(false), method: 'convert' };
+
+    // PDF kecil cenderung digital: coba konversi teks biasa dulu (lebih cepat
+    // dari OCR). Hasil teks yang cukup dipakai; sisanya fallback ke OCR id.
+    // PDF besar cenderung hasil scan: langsung OCR agar tidak buang kuota.
+    if (size && size <= 2 * 1024 * 1024) {
+      const plain = convertOnce_(false);
+      if (plain.trim().length >= 40) return { text: plain, method: 'text_id' };
+    }
+    return { text: convertOnce_(true), method: 'ocr_id' };
   } catch (e) {
     console.warn('extractTextViaConversion_ failed: ' + e.message);
     return { text: '', method: 'conversion_failed' };
