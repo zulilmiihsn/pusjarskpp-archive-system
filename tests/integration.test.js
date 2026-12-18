@@ -1141,6 +1141,36 @@ test('cleanupAllOrphanedSheets hanya hapus sheet yatim kosong dan jaga sheet akt
   }
 });
 
+test('getHistory - paginasi membaca riwayat penuh, bukan hanya 80 terakhir', () => {
+  const originalRequireAuth = requireAuth_;
+  const originalGetConfig = CacheHelper.getConfig;
+  try {
+    requireAuth_ = () => ({ username: 'tester', role: 'admin' });
+    const historyAll = [];
+    for (let i = 1; i <= 120; i++) {
+      historyAll.push({ archive_id: 'ARC-' + i, year: 2026, activity_id: 'kepemimpinan', sub_activity_id: 'sub-1', status: 'COMPLETED' });
+    }
+    CacheHelper.getConfig = () => ({
+      activities: [{ activity_id: 'kepemimpinan', activity_name: 'Kepemimpinan' }],
+      subActivities: [{ sub_activity_id: 'sub-1', sub_activity_name: 'PKA Angkatan 1' }],
+      history: historyAll.slice(-80).reverse().map(r => Object.assign({}, r, { activity_name: 'Kepemimpinan', sub_activity_name: 'PKA Angkatan 1' })),
+      historyAll: historyAll
+    });
+    const page1 = AccountController.getHistory({ year: 2026, page: 1, pageSize: 50 });
+    assert.strictEqual(page1.total, 120);
+    assert.strictEqual(page1.items[0].archive_id, 'ARC-120');
+    assert.strictEqual(page1.items[0].activity_name, 'Kepemimpinan');
+    assert.strictEqual(page1.items[0].sub_activity_name, 'PKA Angkatan 1');
+    const page3 = AccountController.getHistory({ year: 2026, page: 3, pageSize: 50 });
+    assert.strictEqual(page3.items.length, 20);
+    assert.strictEqual(page3.items[page3.items.length - 1].archive_id, 'ARC-1');
+    assert.strictEqual(page3.totalPages, 3);
+  } finally {
+    requireAuth_ = originalRequireAuth;
+    CacheHelper.getConfig = originalGetConfig;
+  }
+});
+
 test('WorkspaceController.resetWorkspace mencatat audit sebelum menghapus config', () => {
   const order = [];
   const origAudit = global.auditAction_;

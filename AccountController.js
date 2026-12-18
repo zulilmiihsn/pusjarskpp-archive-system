@@ -74,7 +74,21 @@ const AccountController = {
     payload = payload || {};
     requireAuth_(payload);
     const year = Validator.requireYear(payload.year || ConfigService.getSettings().currentYear || DEFAULT_YEAR);
-    return paginate_(CacheHelper.getConfig(year).history || [], payload);
+    const config = CacheHelper.getConfig(year);
+    // Bootstrap hanya membawa 80 riwayat terakhir; endpoint ini membaca
+    // riwayat penuh (historyAll) agar halaman lama tetap bisa dibuka.
+    let rows = config.history || [];
+    if (Array.isArray(config.historyAll) && config.historyAll.length) {
+      const activityById = {};
+      const subActivityById = {};
+      (config.activities || []).forEach(a => { activityById[a.activity_id] = a; });
+      (config.subActivities || []).forEach(s => { subActivityById[s.sub_activity_id] = s; });
+      rows = config.historyAll.slice().reverse().map(row => Object.assign({}, row, {
+        activity_name: activityById[row.activity_id] ? activityById[row.activity_id].activity_name : '',
+        sub_activity_name: subActivityById[row.sub_activity_id] ? subActivityById[row.sub_activity_id].sub_activity_name : ''
+      }));
+    }
+    return paginate_(rows, payload);
   }
 };
 
