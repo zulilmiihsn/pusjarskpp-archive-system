@@ -576,6 +576,37 @@ test('ParseEngine.analyze - kepada tidak menelan baris di Tempat', () => {
   assert.strictEqual(r.fields.uraian_informasi_item.value, 'Undangan Rapat Koordinasi Program Pelatihan');
 });
 
+test('ParseEngine.analyze - urutan baris OCR Google (dateline di bawah Kepada Yth.)', () => {
+  // Teks persis hasil export OCR Google Drive dari PDF scan uji: baris
+  // dateline berpindah ke bawah "Kepada Yth.", badan menjadi paragraf.
+  const txt = [
+    'LEMBAGA ADMINISTRASI NEGARA',
+    'PUSAT PENGEMBANGAN KOMPETENSI',
+    'Nomor: 123/P.4/HK.01/2026',
+    'Kepada Yth.',
+    'Jakarta, 15 Januari 2026',
+    'Kepala Bagian Umum',
+    'di Tempat',
+    'Perihal: Undangan Rapat Koordinasi Program',
+    'Pelatihan',
+    'Kode: HK.01',
+    'Sifat dokumen: Terbatas',
+    'Sehubungan dengan pelaksanaan program pelatihan tahun 2026, dengan ini dimohon kehadiran Bapak/Ibu pada rapat koordinasi yang akan dilaksanakan pada hari Senin, 26 Januari 2026 pukul 09.00 WIB melalui ruang rapat utama.',
+    'Demikian disampaikan, atas perhatian dan kehadiran Bapak/Ibu diucapkan terima kasih.',
+    'Kepala Pusat,',
+    'Tanda tangan elektronik',
+    'Dr. Uji Coba, S.E.'
+  ].join('\n');
+  const r = ParseEngine.analyze(txt, 'surat.pdf', {});
+  assert.strictEqual(r.fields.kepada && r.fields.kepada.value, 'Kepala Bagian Umum');
+  assert.strictEqual(r.fields.uraian_informasi_item && r.fields.uraian_informasi_item.value, 'Undangan Rapat Koordinasi Program Pelatihan');
+  assert.strictEqual(r.fields.klasifikasi_akses && r.fields.klasifikasi_akses.value, 'Terbatas');
+  assert.strictEqual(r.fields.tanggal && r.fields.tanggal.value, '2026-01-15');
+  assert.ok(r.fields.tanda_tangan && r.fields.tanda_tangan.value && r.fields.tanda_tangan.value.nama,
+    'nama penandatangan harus terbaca dari blok tanda tangan');
+  assert.strictEqual(r.fields.tanda_tangan.value.nama, 'Dr. Uji Coba, S.E');
+});
+
 // --- Ekstraksi isi dokumen via konversi (OCR/convert) untuk autofill ---
 
 function fakeFile(id, sizeBytes) {

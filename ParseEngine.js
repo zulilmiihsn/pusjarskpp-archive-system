@@ -175,7 +175,16 @@ const ParseEngine = (function () {
           lower.indexOf('kepala') >= 0 || lower.indexOf('direktur') >= 0 ||
           lower.indexOf('ketua') >= 0 || lower.indexOf('sekretaris') >= 0 ||
           /ditetapkan\s+di/i.test(lines[i]) || /ditandatangani/i.test(lines[i])) {
-        structure.signature = { start: i, end: totalLines, lines: lines.slice(i) };
+        // Baris jabatan ("Kepala Pusat,") biasanya tepat di atas blok tanda
+        // tangan — ikutkan maks. 3 baris jabatan/kosong ke atas.
+        let sigStart = i;
+        for (let k = i - 1; k >= Math.max(0, i - 3); k--) {
+          const prev = lines[k].trim();
+          if (!prev || /(?:kepala|direktur|ketua|sekretaris|jenderal|gubernur|bupati|walikota|menteri)\b/i.test(prev)) {
+            sigStart = k;
+          } else break;
+        }
+        structure.signature = { start: sigStart, end: totalLines, lines: lines.slice(sigStart) };
         break;
       }
     }
@@ -420,10 +429,10 @@ const ParseEngine = (function () {
 
   function extractUraianScored_(text, structure, fileName, activity, subActivity) {
     const candidates = [];
-    // Zona atas 60%, dipotong di akhir baris agar kata tidak terpotong di tengah.
-    const cutPos = Math.floor(text.length * 0.6);
-    const lastNl = text.lastIndexOf('\n', cutPos);
-    const upperHalfText = lastNl > 0 ? text.substring(0, lastNl) : text.substring(0, cutPos);
+    // Zona header = 14 baris pertama (bukan potongan karakter): field header
+    // surat selalu di awal, dan potongan karakter bisa memotong Perihal di
+    // tengah teks pendek.
+    const upperHalfText = text.split('\n').slice(0, 14).join('\n');
 
     // STRICT keyword-anchored patterns only
     const patterns = [
@@ -544,21 +553,47 @@ const ParseEngine = (function () {
       return cleanValue_(v).replace(/\s+di\s+tempat\.?$/i, '').trim();
     };
 
-    // "Kepada:" or "Yth." patterns
-    const kepada = text.match(/(?:Kepada|Kpd)\s*[:.]?\s*(.+?)(?=\n|$)/i);
+    // "Kepada:" or "Yth." patterns. Pemisah hanya spasi horizontal: \s bisa
+    // menelan newline dan menangkap baris berikutnya (mis. dateline yang
+    // oleh OCR dipindah ke bawah "Kepada Yth.").
+    const kepada = text.match(/(?:Kepada|Kpd)[ \t]*[:.]?[ \t]*([^\n]+)/i);
     if (kepada && kepada[1]) {
       candidates.push({ value: cleanKepada(kepada[1]), score: 0.85, source: 'kepada', zone: 0 });
     }
 
-    const yth = text.match(/Yth\.?\s*[:.]?\s*(.+?)(?=\n|$)/i);
+    const yth = text.match(/Yth\.?[ \t]*[:.]?[ \t]*([^\n]+)/i);
     if (yth && yth[1]) {
       candidates.push({ value: cleanKepada(yth[1]), score: 0.8, source: 'yth', zone: 0 });
     }
 
     // "Kepada Yth." combined
-    const kepYth = text.match(/(?:Kepada|Kpd)\s+Yth\.?\s*[:.]?\s*(.+?)(?=\n|$)/i);
+    const kepYth = text.match(/(?:Kepada|Kpd)[ \t]+Yth\.?[ \t]*[:.]?[ \t]*([^\n]+)/i);
     if (kepYth && kepYth[1]) {
       candidates.push({ value: cleanKepada(kepYth[1]), score: 0.9, source: 'kepada_yth', zone: 0 });
+    }
+
+    // Baris "Kepada Yth." berdiri sendiri (umum di export OCR): penerima ada
+    // di baris berikutnya — lewati baris dateline yang diselipkan OCR.
+    const lines = text.split('\n').map(function (s) { return s.trim(); });
+    for (let i = 0; i < lines.length; i++) {
+      if (!/(?:^|\s)(?:kepada|kpd)(?:\s+.*)?$/i.test(lines[i]) && !/^yth\.?\s*[:.]?\s*$/i.test(lines[i])) continue;
+      const rest = lines[i]
+        .replace(/^(?:kepada|kpd)\s*(?:yth\.?)?\s*[:.]?\s*/i, '')
+        .replace(/^yth\.?\s*[:.]?\s*/i, '')
+        .trim();
+      if (rest.length >= 3 && !/^(yth|kepada|kpd)\.?$/i.test(rest)) {
+        candidates.push({ value: cleanKepada(rest), score: 0.92, source: 'kepada_line', zone: 0 });
+        break;
+      }
+      for (let j = i + 1; j < Math.min(lines.length, i + 4); j++) {
+        const cand = lines[j];
+        if (!cand) continue;
+        if (/\b(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/i.test(cand) && /\d{4}/.test(cand)) continue;
+        if (/^(di\s+tempat|perihal|hal|nomor|kode|sifat)\b/i.test(cand)) continue;
+        candidates.push({ value: cleanKepada(cand), score: 0.92, source: 'kepada_next_line', zone: 0 });
+        break;
+      }
+      break;
     }
 
     return rankCandidates_(candidates);
@@ -724,7 +759,9 @@ const ParseEngine = (function () {
     const structure = analyzeStructure_(text);
 
     // Pass 2.5: Trim body to maximize speed & accuracy
-    const topLines = structure.header.lines.concat(structure.body.lines.slice(0, 7));
+    // 12 baris badan pertama: export OCR menumpuk blok tanggal/Kepada/Perihal
+    // di awal badan, jadi Sifat/Kode bisa berada di baris 8-12.
+    const topLines = structure.header.lines.concat(structure.body.lines.slice(0, 12));
     const topText = topLines.join('\n');
     const bottomText = structure.signature.lines.join('\n');
     const optimizedText = topText + '\n\n' + bottomText;
