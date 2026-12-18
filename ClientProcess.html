@@ -560,7 +560,14 @@
       var isDefaultTanggal = (target.key === 'tanggal' && target.input.value === today);
       var isDefaultJumlah = (target.key === 'jumlah' && target.input.value === '1');
       var isDefaultTingkat = (target.key === 'tingkat_perkembangan' && target.input.value === 'Asli');
-      if (!state.editMode && target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat) return;
+      // Default konteks (kode JRA sub-kegiatan, akses Terbuka, Surat Masuk)
+      // bukan isian pengguna — hasil parse surat harus boleh menimpanya,
+      // terutama klasifikasi akses agar нетруд downgrade dari suratnya.
+      var subForDefault = state.draft && state.draft.subActivity;
+      var isDefaultKode = (target.key === 'kode_klasifikasi' && subForDefault && target.input.value === subForDefault.default_kode_klasifikasi);
+      var isDefaultAkses = (target.key === 'klasifikasi_akses' && target.input.value === 'Terbuka');
+      var isDefaultJenis = (target.key === 'jenis_naskah' && target.input.value === 'Surat Masuk');
+      if (!state.editMode && target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat && !isDefaultKode && !isDefaultAkses && !isDefaultJenis) return;
       setFieldValue_(target.input, target.key, f.value, true);
       filledCount++;
     });

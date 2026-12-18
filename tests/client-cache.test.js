@@ -52,6 +52,62 @@ test('File lama dan file identik tetap menyediakan pemulihan dan penghapusan', (
   }
 });
 
+test('Auto-parse menimpa default konteks tetapi tidak isian pengguna', () => {
+  const fakeInput = value => ({
+    value,
+    classList: {
+      _s: new Set(),
+      contains(c) { return this._s.has(c); },
+      add(c) { this._s.add(c); },
+      remove(c) { this._s.delete(c); }
+    },
+    dispatchEvent() {}
+  });
+  const inputs = {
+    kode_klasifikasi: fakeInput('PDP.07.1'),
+    klasifikasi_akses: fakeInput('Terbuka'),
+    jenis_naskah: fakeInput('Surat Masuk'),
+    nomor_surat: fakeInput('999/XX/2025')
+  };
+  const client = vm.createContext({
+    console,
+    setTimeout,
+    clearTimeout,
+    Event: class { constructor(type) { this.type = type; } },
+    document: {
+      querySelector(sel) {
+        const m = String(sel).match(/data-field="([^"]+)"/);
+        return m ? inputs[m[1]] || null : null;
+      },
+      querySelectorAll() { return []; },
+      getElementById() { return null; },
+      addEventListener() {}
+    },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }
+  });
+  client.window = client;
+  client.state = {
+    editMode: false,
+    draft: { metadata: {}, subActivity: { default_kode_klasifikasi: 'PDP.07.1' } }
+  };
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientProcess' });
+  const filled = client.autoFillParseFields_({
+    kode_klasifikasi: { value: 'HK.01' },
+    klasifikasi_akses: { value: 'Terbatas' },
+    jenis_naskah: { value: 'Surat Keluar' },
+    nomor_surat: { value: '123/P.4/HK.01/2026' }
+  });
+  assert.equal(filled, 3);
+  assert.equal(inputs.kode_klasifikasi.value, 'HK.01');
+  assert.equal(inputs.klasifikasi_akses.value, 'Terbatas');
+  assert.equal(inputs.jenis_naskah.value, 'Surat Keluar');
+  // Nilai yang sudah diisi pengguna (bukan default konteks) tidak ditimpa.
+  assert.equal(inputs.nomor_surat.value, '999/XX/2025');
+  assert.equal(client.state.draft.metadata.nomor_surat, undefined);
+});
+
 test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi baru', async () => {
   const client = createCache();
   let attempts = 0;
