@@ -532,8 +532,10 @@
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    if (window.state && window.state.draft && window.state.draft.metadata) {
-      window.state.draft.metadata.jenis_naskah = val;
+    if (state.draft && state.draft.metadata) {
+      state.draft.metadata.jenis_naskah = val;
+      state.draft.metadata._jenis_naskah_manual = true;
+      saveProcessStateToLocal();
     }
     syncJenisNaskahPills_(val);
   };
@@ -551,7 +553,7 @@
 
   function autoFillParseFields_(fields) {
     var filledCount = 0;
-    var today = new Date().toISOString().slice(0, 10);
+    var today = localCalendarDate_();
     Object.keys(fields).forEach(function (key) {
       var f = fields[key];
       if (!f || !f.value) return;
@@ -566,6 +568,7 @@
       var subForDefault = state.draft && state.draft.subActivity;
       var isDefaultKode = (target.key === 'kode_klasifikasi' && subForDefault && target.input.value === subForDefault.default_kode_klasifikasi);
       var isDefaultAkses = (target.key === 'klasifikasi_akses' && target.input.value === 'Terbuka');
+      if (target.key === 'jenis_naskah' && state.draft?.metadata?._jenis_naskah_manual) return;
       var isDefaultJenis = (target.key === 'jenis_naskah' && target.input.value === 'Surat Masuk');
       if (!state.editMode && target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat && !isDefaultKode && !isDefaultAkses && !isDefaultJenis) return;
       setFieldValue_(target.input, target.key, f.value, true);
@@ -917,10 +920,12 @@
     loadPreviewContent_(state.draft.sourceFile, file);
 
     // Upload file di background
-    if (_pendingUpload) _pendingUpload = null;
-    _pendingUpload = uploadAndGetId(document.getElementById('source-file'));
-    _pendingUpload.then(function (id) {
+    const pending = uploadAndGetId(document.getElementById('source-file'));
+    _pendingUpload = pending;
+    pending.then(function (id) {
+      if (_pendingUpload !== pending) return;
       _pendingUpload = null;
+      if (state.draft?.sourceFile?._uploadToken !== token) return;
       if (!id) {
         showToast('Gagal mengunggah berkas. Silakan coba lagi.');
         clearSelectedFile_();
@@ -958,7 +963,9 @@
         }, 1500);
       }
     }).catch(function (error) {
+      if (_pendingUpload !== pending) return;
       _pendingUpload = null;
+      if (state.draft?.sourceFile?._uploadToken !== token) return;
       var msg = error ? (error.message || error) : 'Terjadi kesalahan tidak dikenal';
       showToast('Upload gagal: ' + msg);
       clearSelectedFile_();
@@ -1410,11 +1417,11 @@
     const label = METADATA_LABELS[key] || field.spreadsheet_column_name || key;
     const isRequired = field.is_required === 'TRUE' || field.is_required === true;
     const required = isRequired ? ' required' : '';
-    const today = new Date().toISOString().slice(0, 10);
+    const today = state.editMode ? '' : localCalendarDate_();
     let current = value == null || value === '' ? (field.default_value || (key === 'tanggal' ? today : (key === 'klasifikasi_akses' ? 'Terbuka' : ''))) : value;
     if (key === 'kode_klasifikasi' && value === '') current = '';
     if (key === 'tanggal') {
-      current = normalizeDateToIso(current);
+      current = normalizeDateToIso(state.editMode ? value : current);
     }
     if (key === 'nomor_item_arsip' && current && !isNaN(current)) {
       current = String(Number(current)).padStart(2, '0');
@@ -1845,17 +1852,21 @@
   /* ── handleFinalize helpers ── */
   
   async function awaitSourceFileId_() {
+    const draft = state.draft;
+    const source = draft.sourceFile;
     if (_pendingUpload) {
       showProcessToast('Menyelesaikan unggahan...', true);
       await _pendingUpload;
+      if (state.draft !== draft || draft.sourceFile !== source) return null;
     }
-    var sourceFileId = state.draft.sourceFile ? state.draft.sourceFile.id : '';
+    var sourceFileId = source ? source.id : '';
     if (sourceFileId) return sourceFileId;
   
     var fileInput = document.getElementById('source-file');
     if (fileInput && fileInput.files && fileInput.files[0]) {
+      const file = fileInput.files[0];
       var id = await uploadAndGetId(fileInput);
-      if (id === null) return null;
+      if (state.draft !== draft || draft.sourceFile !== source || fileInput.files[0] !== file || id === null) return null;
       if (id) {
         state.draft.sourceFile = { id: id, name: fileInput.files[0].name };
         saveProcessStateToLocal();
@@ -1912,7 +1923,7 @@
   }
   
   // ── Stepped finalize: arsip baru (3 langkah) ──────────────────────────
-  async function submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast) {
+  async function submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast, afterValidation) {
     var basePayload = {
       year: snap.year,
       activityId: snap.activityId,
@@ -1921,8 +1932,11 @@
       sourceFileId: sourceFileId
     };
 
+    const session = getAuthGeneration();
     // Step 1: Validasi
     var step1 = await api('archiveStep_validate', basePayload);
+    if (getAuthGeneration() !== session) throw new Error('Sesi berubah. Silakan masuk kembali.');
+    if (afterValidation) afterValidation();
 
     // Step 2: Copy file
     const recoverExisting = !!snap.draftCopy?.sourceFile?.recoverExisting;
@@ -1955,7 +1969,7 @@
       createdBy: step1.createdBy
     };
 
-    const session = getAuthGeneration();
+    if (getAuthGeneration() !== session) throw new Error('Sesi berubah. Silakan masuk kembali.');
     try {
       return await api('archiveStep_writeAndLog', writePayload);
     } catch (error) {
@@ -1976,13 +1990,15 @@
     };
 
     // Step 1: Validasi (reuse existing validateArchiveFields for edit)
-    await api('validateArchiveFields', {
+    const validation = await api('validateArchiveFields', {
       year: snap.year,
       activityId: snap.activityId,
       subActivityId: snap.subActivityId,
       archiveId: snap.archiveId,
       nomor_item_arsip: metadata.nomor_item_arsip || ''
     });
+
+    if (!validation.valid) throw new Error(validation.errors[0]?.message || 'Periksa kembali metadata arsip.');
 
     // Step 2: Simpan perubahan
     progressToast.advance('Menyimpan perubahan...');
@@ -2008,12 +2024,21 @@
     var toastEl = showToast(errMsg + ' \u2014 Klik Untuk pulihkan', true);
     if (!toastEl) return;
     toastEl.style.cursor = 'pointer';
-    toastEl.onclick = function () {
+    toastEl.onclick = async function () {
+      if (getAuthGeneration() !== snap.authGeneration) return;
+      if (state.view !== 'process') {
+        showToast('Buka Arsipkan Item terlebih dahulu untuk memulihkan draf.');
+        return;
+      }
+      const currentDraft = state.draft;
+      if (currentDraft && !await showConfirmModal('Ganti form yang sedang terbuka dengan draf yang gagal disimpan?')) return;
+      if (state.view !== 'process' || state.draft !== currentDraft || getAuthGeneration() !== snap.authGeneration) return;
       removeToast(toastEl);
       try {
         var saved = JSON.parse(localStorage.getItem(snap.restoreKey) || '{}');
         if (saved.draft) {
           state.draft = saved.draft;
+          state.editMode = snap.editMode;
           if (error?.code === 'ARCHIVE_LOCK_BUSY' && snap.placedFile) {
             state.draft.sourceFile = snap.placedFile;
             state.selectedFile = snap.placedFile;
@@ -2032,20 +2057,43 @@
   
   let _finalizeInFlight = false;
   async function handleFinalize() {
-    // Guard re-entrancy: ada jeda 800ms + re-render form di tengah finalize yang
-    // memunculkan tombol baru; tanpa flag ini klik/Ctrl+Enter kedua bisa submit ganda.
-    if (_finalizeInFlight) return;
+    // Form berikutnya boleh diisi saat surat sebelumnya disimpan.
+    if (_finalizeInFlight) {
+      showToast('Surat sebelumnya masih disimpan. Lanjutkan mengisi form, lalu simpan setelah proses itu selesai.');
+      return;
+    }
     _finalizeInFlight = true;
     var saveBtn = document.getElementById('save-draft-btn');
     var finalBtn = document.getElementById('finalize-archive');
     try {
       if (!state.draft) { showToast('Error: Form belum siap.'); return; }
-      var metadata = collectMetadata();
+      const draft = state.draft;
+      const authGeneration = getAuthGeneration();
+      const metadata = collectMetadata();
+      const submittedFields = JSON.stringify(metadata);
+      const contextKey = () => JSON.stringify([
+        draft.year, draft.activity?.activity_id, draft.subActivity?.sub_activity_id, draft.targetFolderId, state.editMode
+      ]);
+      const submittedContext = contextKey();
+      const missing = (draft.fields || []).filter(field =>
+        (field.is_required === true || field.is_required === 'TRUE') && !String(metadata[field.field_name] ?? '').trim());
+      if (missing.length) {
+        missing.forEach(field => showFieldError_(field.field_name, 'Kolom ini wajib diisi.'));
+        const input = document.getElementById('meta-' + missing[0].field_name);
+        (input?._dpDisplay || input)?.focus();
+        showToast('Lengkapi ' + (METADATA_LABELS[missing[0].field_name] || missing[0].field_name) + ' sebelum menyimpan.');
+        return;
+      }
   
       if (finalBtn) { finalBtn.classList.add('is-loading'); finalBtn.disabled = true; }
       if (saveBtn) { saveBtn.disabled = true; }
   
       var sourceFileId = await awaitSourceFileId_();
+      if (state.view !== 'process' || state.draft !== draft || getAuthGeneration() !== authGeneration) return;
+      if (contextKey() !== submittedContext || JSON.stringify(collectMetadata()) !== submittedFields) {
+        showToast('Form berubah saat unggahan berjalan. Periksa isian lalu simpan lagi.');
+        return;
+      }
       if (sourceFileId === null) {
         if (finalBtn) { finalBtn.classList.remove('is-loading'); finalBtn.disabled = false; }
         if (saveBtn) { saveBtn.disabled = false; }
@@ -2058,9 +2106,18 @@
         return;
       }
   
-      var snap = snapshotDraftState_();
-      await new Promise(function (r) { return window.setTimeout(r, 800); });
-      resetFormAfterSubmit_(snap);
+      draft.metadata = metadata;
+      const snap = snapshotDraftState_();
+      snap.authGeneration = authGeneration;
+      let reset = false;
+      const advanceForm = () => {
+        if (getAuthGeneration() !== authGeneration) throw new Error('Sesi berubah. Silakan masuk kembali.');
+        if (state.view === 'process' && state.draft === draft && contextKey() === submittedContext &&
+            JSON.stringify(collectMetadata()) === submittedFields) {
+          resetFormAfterSubmit_(snap);
+          reset = true;
+        }
+      };
   
       // ── Stepped progress toast ──
       var isEdit = snap.editMode;
@@ -2071,11 +2128,13 @@
         var result;
         if (isEdit) {
           result = await submitEditPayloadStepped_(snap, metadata, progressToast);
+          if (getAuthGeneration() === authGeneration) advanceForm();
         } else {
-          result = await submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast);
+          result = await submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast, advanceForm);
         }
 
         try { localStorage.removeItem(snap.restoreKey); } catch (e) {}
+        if (getAuthGeneration() !== authGeneration) return;
         invalidateHistory_();
         // Optimistic: suntik item baru ke folder arsip supaya langsung tampil saat
         // kembali, tanpa menunggu Drive.Files.list terindeks (eventual consistency).
@@ -2090,13 +2149,23 @@
         }
         if (progressToast) progressToast.complete(result.warning || 'Selesai: ' + (result.finalFile ? result.finalFile.name : ''));
       } catch (error) {
-        handleFinalizeError_(snap, progressToast, error);
+        if (!reset && state.view === 'process' && state.draft === draft) {
+          progressToast.error();
+          showToast(errorMessage(error), true);
+        } else {
+          handleFinalizeError_(snap, progressToast, error);
+        }
       }
     } catch (error) {
       showToast(errorMessage(error));
       if (saveBtn) { saveBtn.disabled = false; }
       if (finalBtn) { finalBtn.classList.remove('is-loading'); finalBtn.disabled = false; }
     } finally {
+      if (saveBtn) saveBtn.disabled = false;
+      if (finalBtn) {
+        finalBtn.classList.remove('is-loading');
+        finalBtn.disabled = false;
+      }
       _finalizeInFlight = false;
     }
   }

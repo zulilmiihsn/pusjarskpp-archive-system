@@ -1378,6 +1378,7 @@
     if (button) {
       button.addEventListener('click', async () => {
         if (state.workspaceInitLoading) return;
+        let setupPassword = '';
         try {
           const payload = {
             year: Number((state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026),
@@ -1394,6 +1395,7 @@
 
           state.bootstrap = await api('initializeWorkspace', payload);
           state.workspaceSetup = state.bootstrap.workspaceSetup;
+          setupPassword = (state.workspaceSetup && state.workspaceSetup.defaultPassword) || '';
           state.workspaceInitTargetYear = null;
           state.workspaceInitPhase = 'syncing';
           
@@ -1422,8 +1424,6 @@
           state.workspaceInitLoading = false;
           
           // Simpan password default dari hasil init SEBELUM refetch bootstrap menimpanya.
-          const setupPassword = (state.bootstrap && state.bootstrap.workspaceSetup)
-            ? state.bootstrap.workspaceSetup.defaultPassword : '';
 
           // Muat ulang bootstrap agar jumlah arsip terbaru (pasca-sinkronisasi) terbaca.
           state.bootstrap = null;
@@ -1434,7 +1434,6 @@
           // Pindah ke Dasbor: menutup modal pengaturan + render ulang sebagai admin.
           setView('dashboard');
 
-          if (setupPassword) showAdminPasswordModal(setupPassword);
         } catch (error) {
           state.workspaceInitTargetYear = null;
           state.workspaceInitPhase = null;
@@ -1442,6 +1441,8 @@
           if (typeof hideYearLoading === 'function') hideYearLoading();
           render();
           showToast(errorMessage(error));
+        } finally {
+          if (setupPassword) showAdminPasswordModal(setupPassword);
         }
       });
     }
@@ -1879,6 +1880,7 @@
           return;
         }
         
+        let setupPassword = '';
         try {
           const payload = {
             year: selectedYear,
@@ -1895,6 +1897,7 @@
           
           state.bootstrap = await api('initializeWorkspace', payload);
           state.workspaceSetup = state.bootstrap.workspaceSetup;
+          setupPassword = (state.workspaceSetup && state.workspaceSetup.defaultPassword) || '';
           state.workspaceInitTargetYear = null;
           state.workspaceInitPhase = 'syncing';
           
@@ -1922,8 +1925,6 @@
           state.workspaceInitLoading = false;
           
           // Simpan password default dari hasil init SEBELUM refetch bootstrap menimpanya.
-          const setupPassword = (state.bootstrap && state.bootstrap.workspaceSetup)
-            ? state.bootstrap.workspaceSetup.defaultPassword : '';
 
           // Muat ulang bootstrap agar jumlah arsip terbaru (pasca-sinkronisasi) terbaca.
           state.bootstrap = null;
@@ -1934,7 +1935,6 @@
           // Kembali ke Dasbor setelah sinkronisasi selesai.
           setView('dashboard');
 
-          if (setupPassword) showAdminPasswordModal(setupPassword);
         } catch (error) {
           state.workspaceInitTargetYear = null;
           state.workspaceInitPhase = null;
@@ -1942,6 +1942,8 @@
           if (typeof hideYearLoading === 'function') hideYearLoading();
           render();
           showToast(errorMessage(error));
+        } finally {
+          if (setupPassword) showAdminPasswordModal(setupPassword);
         }
       });
     }

@@ -518,6 +518,29 @@ const SubActivityController = {
     }, 30000);
   },
 
+  sortSubActivityByDate: function (payload) {
+    payload = payload || {};
+    const actor = requireAdmin_(payload);
+    return withLock_(function () {
+      const { config, year, activity, subActivity } = _resolveArchiveContext_(payload);
+      assertArchiveContextMappingInvariant_(config, year, activity, subActivity);
+      const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
+      const sheet = ss.getSheetByName(getMappedDetailSheetName_(subActivity));
+      if (!sheet) throw new Error('Tab rincian sesuai pemetaan tidak ditemukan.');
+      const { sortedRows, warning } = sortDetailArchiveRows_(sheet, activity, subActivity);
+      if (sortedRows) {
+        CacheHelper.invalidate(year);
+        auditAction_(actor, 'ARCHIVE_DETAIL_SORTED', {
+          year: year,
+          activityId: activity.activity_id,
+          subActivityId: subActivity.sub_activity_id,
+          message: 'Mengurutkan ' + sortedRows + ' baris rincian berdasarkan tanggal.'
+        });
+      }
+      return { sortedRows, ...(warning ? { warning } : {}) };
+    }, 1000);
+  },
+
   cleanupAllOrphanedSheets: function (payload) {
     payload = payload || {};
     requireAdmin_(payload);

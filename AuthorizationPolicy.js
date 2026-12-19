@@ -33,7 +33,7 @@ const POLICY_ADMIN_ENDPOINTS_ = [
   'trashSubActivityFolder', 'cleanupTrashedSubActivities', 'cleanupOrphanedLainLainSheets', 'cleanupAllOrphanedSheets',
   'deleteTemplateCategory', 'purgeSubActivity', 'getAdminAuditLogs',
   'resetWorkspace', 'listAccounts', 'saveAccount', 'deleteAccount',
-  'saveTutorial', 'deleteTutorial'
+  'saveTutorial', 'deleteTutorial', 'sortSubActivityByDate'
 ];
 
 // Boleh tanpa sesi hanya saat bootstrap benar-benar belum memiliki admin.
@@ -61,7 +61,7 @@ const POLICY_MUTATING_ENDPOINTS_ = [
   'restoreSubActivity', 'purgeSubActivity', 'resetWorkspace',
   'renameSubActivity', 'updateSubActivityMetadata', 'saveAccount',
   'deleteAccount', 'createParentFolder', 'convertSubActivityToParent',
-  'syncExistingPhysicalFiles', 'saveTutorial', 'deleteTutorial'
+  'syncExistingPhysicalFiles', 'saveTutorial', 'deleteTutorial', 'sortSubActivityByDate'
 ];
 
 const ENDPOINT_ACCESS_POLICY_ = (function () {

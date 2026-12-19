@@ -40,7 +40,7 @@ function objectFromHeaders_(headers, row) {
 }
 
 function ensureHeaders_(sheet, headers) {
-  if (sheet.getLastRow() === 0 || sheet.getRange(1, 1).getValue() === '') {
+  if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('normal').setBackground('#d9ead3');
@@ -48,6 +48,9 @@ function ensureHeaders_(sheet, headers) {
   }
 
   const existing = getHeaders_(sheet);
+  if (!existing[0]) {
+    throw new Error('Header konfigurasi tidak lengkap. Periksa sel A1 sebelum melanjutkan.');
+  }
   const missing = headers.filter(header => existing.indexOf(header) === -1);
   if (missing.length) {
     sheet.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]);

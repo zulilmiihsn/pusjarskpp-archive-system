@@ -74,6 +74,8 @@
               </button>
               <div class="sub-dropdown-menu">
                 <button class="sub-dropdown-item" id="archive-edit-sub-metadata">Edit Sub-kegiatan</button>
+                ${state.currentUser?.role === 'admin' && context.folderId === context.subActivity.folder_id
+                  ? '<button class="sub-dropdown-item" id="archive-sort-by-date">Urutkan Rincian dari Tanggal Tertua</button>' : ''}
                 <button class="sub-dropdown-item" id="archive-convert-to-parent">Ubah Jadi Induk & Tambah Sub</button>
               </div>
             </div>
@@ -199,6 +201,35 @@
         }
       });
     }
+
+    document.getElementById('archive-sort-by-date')?.addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const year = state.bootstrap.settings.currentYear;
+      const session = getAuthGeneration();
+      button.closest('.sub-dropdown-menu')?.classList.remove('open');
+      button.disabled = true;
+      try {
+        const name = context.subActivity.sub_activity_name;
+        if (!await showConfirmModal('Urutkan seluruh rincian ' + name + ' dari tanggal tertua? Nomor item dan tautan Drive tetap mengikuti setiap surat.')) return;
+        if (getAuthGeneration() !== session || !button.isConnected || state.bootstrap?.settings?.currentYear !== year) return;
+        const progress = showProcessToast('Mengurutkan rincian spreadsheet...');
+        try {
+          const result = await api('sortSubActivityByDate', {
+            year: year,
+            activityId: context.activity.activity_id,
+            subActivityId: context.subActivity.sub_activity_id
+          });
+          if (result.sortedRows) invalidateHistory_();
+          progress.success(result.warning || (result.sortedRows
+            ? result.sortedRows + ' baris diurutkan dari tanggal tertua.'
+            : 'Belum ada cukup baris untuk diurutkan.'));
+        } catch (error) {
+          progress.error(errorMessage(error));
+        }
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     document.getElementById('archive-add-file')?.addEventListener('click', () => {
       state.draft = null;

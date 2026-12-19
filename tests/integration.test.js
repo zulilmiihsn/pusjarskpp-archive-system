@@ -901,7 +901,10 @@ test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaa
     stub(global, 'findWritableDetailRow_', () => 10);
     stub(global, 'getDetailStartColumn_', () => 1);
     stub(global, 'writeDetailRows_', () => { writes++; if (failedBatch) throw new Error('timeout'); });
-    stub(global, 'sortDetailSheetByNomorItemArsip_', () => {});
+    stub(global, 'sortDetailArchiveRows_', (sheet, act, sub, skipIfOrdered) => {
+      assert.equal(skipIfOrdered, true);
+      return { sortedRows: 0 };
+    });
     stub(global, 'locateDetailRowByUrl_', () => located);
     stub(SpreadsheetApp, 'flush', () => {});
     stub(SpreadsheetService, 'listExistingItemNumbers', () => []);
@@ -925,7 +928,7 @@ test('Arsip tetap utuh saat rekap gagal, hasil tulis tidak pasti, atau permintaa
     const saved = ArchiveController.archiveStep_writeAndLog(payload);
     assert.strictEqual(saved.status, STATUS.COMPLETED);
     assert.match(saved.warning, /Rekap belum/);
-    assert.strictEqual(logs[0].spreadsheet_row_number, 8);
+    assert.strictEqual(logs[0].spreadsheet_row_number, 10);
     assert.strictEqual(logs[0].status, STATUS.COMPLETED);
     assert.throws(() => ArchiveController.archiveStep_writeAndLog(payload), /tidak terdaftar/);
     assert.strictEqual(writes, 1);
@@ -1236,6 +1239,145 @@ test('File lama dengan baris spreadsheet tanpa riwayat dipulihkan sebelum dihapu
     [ConfigRepository.getArchiveLogByFileId, ConfigRepository.getArchiveLog,
       global._resolveArchiveContext_, global.requireWithinWorkspace_, global.archiveRegistrationIndex_,
       global.repairArchiveHistory_, Drive.Files.get, ArchiveController._deleteArchiveCore_, global.auditAction_, global.bumpVersion] = original;
+  }
+});
+
+test('Migrasi tidak menimpa header yang A1-nya kosong tetapi kolom lain berisi', () => {
+  let writes = 0;
+  const sheet = {
+    getLastRow: () => 2,
+    getLastColumn: () => 2,
+    getRange: () => ({
+      getDisplayValues: () => [['', 'kolom_lama']],
+      setValues: () => { writes++; }
+    })
+  };
+  assert.throws(() => ensureHeaders_(sheet, ['account_id', 'username']), /Header konfigurasi tidak lengkap/);
+  assert.equal(writes, 0);
+});
+
+test('Tanggal spreadsheet dan jenis surat bertahan saat metadata dibuka kembali', () => {
+  const original = Utilities.formatDate;
+  try {
+    Utilities.formatDate = (date, tz) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(date);
+    const row = DETAIL_FIELD_ORDER.map(key => ({
+      tanggal: new Date('2026-12-17T16:00:00Z'),
+      uraian_informasi_item: 'No. Surat: 16/2026\nJenis Naskah: Surat Keluar\nUraian: Undangan'
+    }[key] || ''));
+    const meta = extractMetadataFromRow_(row, 'Asia/Makassar');
+    assert.equal(meta.tanggal, '2026-12-18');
+    assert.equal(meta.jenis_naskah, 'Surat Keluar');
+    const values = buildDetailRowValues_({ tanggal: '2026-12-18', tanggal_naskah: '2026-12-17' });
+    assert.equal(values[DETAIL_FIELD_ORDER.indexOf('tanggal')], '2026-12-18');
+  } finally {
+    Utilities.formatDate = original;
+  }
+});
+
+test('Pengurutan terpisah hanya untuk admin dan memakai tab dari pemetaan', () => {
+  const undo = [];
+  const stub = (object, key, value) => {
+    const saved = object[key];
+    undo.push(() => { object[key] = saved; });
+    object[key] = value;
+  };
+  try {
+    const sheet = {};
+    const activity = { activity_id: 'A', spreadsheet_file_id: 'book' };
+    const subActivity = { activity_id: 'A', sub_activity_id: 'S', folder_id: 'folder', target_sheet_name: 'Kutim' };
+    const config = { activities: [activity], subActivities: [subActivity] };
+    const savedSorts = [];
+    stub(global, '_resolveArchiveContext_', () => ({ config, year: 2026, activity, subActivity }));
+    stub(global, 'openSpreadsheetById_', id => {
+      assert.equal(id, 'book');
+      return { getSheetByName: name => { assert.equal(name, 'Kutim'); return sheet; } };
+    });
+    stub(global, 'sortDetailArchiveRows_', (sheetToSort, a, s) => {
+      savedSorts.push([sheetToSort, a, s]);
+      return { sortedRows: 2 };
+    });
+    stub(global, 'auditAction_', () => {});
+    stub(CacheHelper, 'invalidate', () => {});
+    const payload = { year: 2026, activityId: 'A', subActivityId: 'S', spreadsheetId: 'other', sheetName: 'Other' };
+    assert.throws(() => SubActivityController.sortSubActivityByDate({ ...payload, _sessionId: makeSession('user') }), /admin/i);
+    assert.equal(savedSorts.length, 0);
+    assert.deepEqual(SubActivityController.sortSubActivityByDate({ ...payload, _sessionId: makeSession('admin') }), { sortedRows: 2 });
+    assert.deepEqual(savedSorts, [[sheet, activity, subActivity]]);
+  } finally {
+    undo.reverse().forEach(restore => restore());
+  }
+});
+
+test('Urutan tanggal memindahkan baris utuh dan memperbarui posisi berdasarkan ID Drive', () => {
+  const original = [global.findNoteRow_, global.getDetailColumnMap_, SpreadsheetApp.flush,
+    ConfigRepository.updateArchiveLogRowPointers, global.openSpreadsheetById_, global.ensureDetailSheet_,
+    global.findWritableDetailRow_, global.getDetailStartColumn_, global.writeDetailRows_];
+  const a = 'a'.repeat(27);
+  const b = 'b'.repeat(27);
+  const first = ['01', 'Surat awal', new Date('2026-12-18'), 'https://drive.google.com/file/d/' + a + '/view'];
+  const second = ['02', 'Surat berikut', new Date('2026-10-18'), 'https://drive.google.com/file/d/' + b + '/view'];
+  const rows = [first, second];
+  let sorted = 0;
+  let pointers;
+  const sheet = {
+    getLastColumn: () => 4,
+    getParent: () => ({ getId: () => 'book' }),
+    getRange(start, column, count, width) {
+      return {
+        getDisplayValues: () => rows.slice(0, count).map(row => [String(row[column - 1])]),
+        getValues: () => rows.slice(0, count).map(row => [row[column - 1]]),
+        getRichTextValues: () => rows.slice(0, count).map(row => [{ getLinkUrl: () => row[column - 1] }]),
+        getFormulas: () => rows.slice(0, count).map(() => ['']),
+        sort(order) {
+          assert.deepEqual([start, column, count, width], [DETAIL_DATA_START_ROW, 1, rows.length, 4]);
+          assert.deepEqual(order, [{ column: 3, ascending: true }, { column: 1, ascending: true }]);
+          sorted++;
+          rows.sort((left, right) => left[2] - right[2]);
+        }
+      };
+    }
+  };
+  try {
+    global.findNoteRow_ = () => DETAIL_DATA_START_ROW + rows.length;
+    global.getDetailColumnMap_ = () => ({ nomor_item_arsip: 1, uraian_informasi_item: 2, tanggal: 3, lokasi_simpan: 4 });
+    SpreadsheetApp.flush = () => {};
+    ConfigRepository.updateArchiveLogRowPointers = (book, activity, sub, map) => { pointers = [book, activity, sub, [...map]]; };
+    const activity = { activity_id: 'A' };
+    const subActivity = { sub_activity_id: 'S' };
+    const thirdId = 'c'.repeat(27);
+    const third = ['03', 'Surat di antara', new Date('2026-11-18'), 'https://drive.google.com/file/d/' + thirdId + '/view'];
+    assert.equal(sortDetailArchiveRows_(sheet, activity, subActivity).sortedRows, 2);
+    assert.deepEqual(rows, [second, first]);
+    assert.deepEqual(pointers, ['book', 'A', 'S', [[b, DETAIL_DATA_START_ROW], [a, DETAIL_DATA_START_ROW + 1]]]);
+    assert.equal(locateDetailRowByUrl_(sheet, a), DETAIL_DATA_START_ROW + 1);
+    assert.deepEqual(sortDetailArchiveRows_(sheet, activity, subActivity, true), { sortedRows: 0 });
+    assert.equal(sorted, 1);
+
+    global.openSpreadsheetById_ = () => ({ getId: () => 'book', getUrl: () => 'url' });
+    global.ensureDetailSheet_ = () => sheet;
+    sheet.getName = () => 'Kutim';
+    global.findWritableDetailRow_ = () => DETAIL_DATA_START_ROW + rows.length;
+    global.getDetailStartColumn_ = () => 1;
+    global.writeDetailRows_ = (target, rowNumber, startColumn, metadata) => {
+      assert.equal(target, sheet);
+      assert.equal(rowNumber, DETAIL_DATA_START_ROW + 2);
+      assert.equal(startColumn, 1);
+      assert.equal(metadata[0]._lokasi_simpan_url, third[3]);
+      rows.push(third);
+    };
+    const order = SpreadsheetService.appendArchiveRow({ ...activity, spreadsheet_file_id: 'book' },
+      subActivity, { _lokasi_simpan_url: third[3] });
+    assert.equal(order.rowNumber, DETAIL_DATA_START_ROW + 1);
+    assert.deepEqual(rows, [second, third, first]);
+    assert.deepEqual(pointers[3], [[b, DETAIL_DATA_START_ROW], [thirdId, DETAIL_DATA_START_ROW + 1], [a, DETAIL_DATA_START_ROW + 2]]);
+    assert.equal(sorted, 2);
+    second[3] = '';
+    assert.match(sortDetailArchiveRows_(sheet, activity, subActivity).warning, /baris lama/);
+    assert.equal(sorted, 2);
+  } finally {
+    [global.findNoteRow_, global.getDetailColumnMap_, SpreadsheetApp.flush,
+      ConfigRepository.updateArchiveLogRowPointers, global.openSpreadsheetById_, global.ensureDetailSheet_,
+      global.findWritableDetailRow_, global.getDetailStartColumn_, global.writeDetailRows_] = original;
   }
 });
 

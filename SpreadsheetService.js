@@ -44,7 +44,7 @@ function buildDetailRowValues_(metadata) {
       return sanitizeCellValue_(metadata.no_berkas || '');
     }
     if (key === 'tanggal') {
-      return sanitizeCellValue_(metadata.tanggal_naskah || metadata.tanggal || '');
+      return sanitizeCellValue_(metadata.tanggal ?? metadata.tanggal_naskah ?? '');
     }
     if (key === 'kode_klasifikasi') {
       return sanitizeCellValue_(metadata.kode_klasifikasi || 'PDP.07.1');
@@ -121,15 +121,37 @@ function buildDetailCellData_(fieldName, val, metadata) {
   return cellData;
 }
 
-function extractMetadataFromRow_(rowValues) {
+
+// Dipanggil setelah penulisan berhasil. Gagal mengurutkan tidak membatalkan penyimpanan.
+function orderSavedDetailRow_(sheet, activity, subActivity, metadata, rowNumber) {
+  try {
+    const { rowByFile, warning } = sortDetailArchiveRows_(sheet, activity, subActivity, true);
+    if (!rowByFile) return { rowNumber, warning };
+    const sortedRow = rowByFile.get(extractDriveFileIdFromDetailValue_(metadata._lokasi_simpan_url));
+    return {
+      rowNumber: sortedRow || '',
+      warning: warning || (!sortedRow ? 'Periksa posisi baris yang tersimpan di spreadsheet.' : '')
+    };
+  } catch (error) {
+    console.warn('Pengurutan rincian setelah penyimpanan belum terkonfirmasi: ' + error.message);
+    return {
+      rowNumber: '',
+      warning: 'Surat sudah tersimpan. Periksa urutan dan posisi baris di spreadsheet.'
+    };
+  }
+}
+
+function extractMetadataFromRow_(rowValues, spreadsheetTimeZone) {
   const metadata = {};
   DETAIL_FIELD_ORDER.forEach(function (key, i) {
     let val = rowValues[i];
     if (val instanceof Date) {
-      val = Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      val = Utilities.formatDate(val, spreadsheetTimeZone, 'yyyy-MM-dd');
     }
     metadata[key] = String(val || '');
   });
+  const jenis = metadata.uraian_informasi_item.match(/^Jenis Naskah:[ \t]*([^\r\n]+)/im);
+  if (jenis) metadata.jenis_naskah = jenis[1].trim();
   if (metadata.jumlah_satuan && !metadata.satuan) {
     metadata.satuan = metadata.jumlah_satuan;
   }
@@ -287,12 +309,7 @@ const SpreadsheetService = {
     const url = metadata._lokasi_simpan_url;
     try {
       writeDetailRows_(sheet, rowIndex, startCol, [metadata]);
-      sortDetailSheetByNomorItemArsip_(sheet);
       SpreadsheetApp.flush();
-
-      // Sort mengubah urutan baris; cari ulang posisi baris via URL file agar
-      // spreadsheet_row_number yang dicatat tidak basi (edit/hapus bisa salah baris).
-      if (url) result.rowNumber = locateDetailRowByUrl_(sheet, url) || rowIndex;
     } catch (error) {
       // Google dapat menerima batch sebelum koneksi putus atau pemformatan gagal.
       // Jangan mengulang penulisan atau membuang file jika hasilnya belum pasti.
@@ -309,8 +326,11 @@ const SpreadsheetService = {
         throw uncertain;
       }
       result.rowNumber = located;
-      result.warning = 'Detail sudah tercatat. Periksa urutan dan format baris.';
+      result.warning = 'Detail sudah tercatat. Periksa format baris.';
     }
+    const order = orderSavedDetailRow_(sheet, activity, subActivity, metadata, result.rowNumber);
+    result.rowNumber = order.rowNumber;
+    result.warning = [result.warning, order.warning].filter(Boolean).join(' ');
     return result;
   },
 
@@ -345,19 +365,14 @@ const SpreadsheetService = {
     }
 
     writeDetailRows_(sheet, rowIndex, startCol, metadataList);
-    sortDetailSheetByNomorItemArsip_(sheet);
+    SpreadsheetApp.flush();
 
     return metadataList.map(function(meta, i) {
-      let finalRow = rowIndex + i;
-      if (meta._lokasi_simpan_url) {
-        const located = locateDetailRowByUrl_(sheet, meta._lokasi_simpan_url);
-        if (located) finalRow = located;
-      }
       return {
         spreadsheetId: ss.getId(),
         spreadsheetUrl: ss.getUrl(),
         sheetName: sheet.getName(),
-        rowNumber: finalRow
+        rowNumber: rowIndex + i
       };
     });
   },
@@ -368,38 +383,30 @@ const SpreadsheetService = {
     const sheet = ensureDetailSheet_(ss, activity, subActivity);
     const startCol = getDetailStartColumn_(sheet);
     const rowValues = sheet.getRange(rowIndex, startCol, 1, DETAIL_FIELD_ORDER.length).getValues()[0];
-    const metadata = extractMetadataFromRow_(rowValues);
+    const metadata = extractMetadataFromRow_(rowValues, ss.getSpreadsheetTimeZone());
     return metadata;
   },
 
   getArchiveRowByFileId: function (activity, subActivity, fileId, fallbackRowIndex) {
     if (!fileId && !fallbackRowIndex) return {};
     const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
-    const sheet = ensureDetailSheet_(ss, activity, subActivity);
+    const sheet = findExistingDetailSheet_(ss, subActivity);
+    if (!sheet) return {};
     const startCol = getDetailStartColumn_(sheet);
-    const lokasiSimpanIdx = DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
-    let rowIndex = fallbackRowIndex;
-
-    if (fileId && lokasiSimpanIdx >= 0) {
-      const dataRows = Math.max(0, sheet.getLastRow() - DETAIL_DATA_START_ROW + 1);
-      if (dataRows > 0) {
-        const linkRange = sheet.getRange(DETAIL_DATA_START_ROW, startCol + lokasiSimpanIdx, dataRows, 1);
-        const richTextValues = linkRange.getRichTextValues();
-        for (let i = 0; i < richTextValues.length; i++) {
-          const cellRichText = richTextValues[i][0];
-          const url = cellRichText ? (cellRichText.getLinkUrl() || cellRichText.getText() || '') : '';
-          if (url.indexOf(fileId) !== -1) {
-            rowIndex = DETAIL_DATA_START_ROW + i;
-            break;
-          }
-        }
-      }
+    const linkedRow = fileId ? locateDetailRowByUrl_(sheet, fileId) : 0;
+    const rowIndex = linkedRow || fallbackRowIndex;
+    if (!rowIndex || rowIndex < DETAIL_DATA_START_ROW) return {};
+    if (fileId && !linkedRow) {
+      // Baris lama boleh memakai petunjuk riwayat jika nama file cocok dan belum tertaut ke berkas lain.
+      const col = startCol + DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
+      const target = sheet.getRange(rowIndex, col);
+      const hintFile = extractDriveFileIdFromDetailValue_(target.getRichTextValue()?.getLinkUrl()) ||
+        extractDriveFileIdFromDetailValue_(target.getFormula()) || extractDriveFileIdFromDetailValue_(target.getDisplayValue());
+      if (hintFile || target.getDisplayValue() !== DriveApp.getFileById(fileId).getName()) return {};
     }
 
-    if (!rowIndex) return {};
-
     const rowValues = sheet.getRange(rowIndex, startCol, 1, DETAIL_FIELD_ORDER.length).getValues()[0];
-    const metadata = extractMetadataFromRow_(rowValues);
+    const metadata = extractMetadataFromRow_(rowValues, ss.getSpreadsheetTimeZone());
     metadata._resolved_row_number = rowIndex;
     return metadata;
   },
@@ -410,21 +417,15 @@ const SpreadsheetService = {
     const startCol = getDetailStartColumn_(sheet);
 
     writeDetailRows_(sheet, rowIndex, startCol, [metadata]);
-    sortDetailSheetByNomorItemArsip_(sheet);
-
-    // Sort mengubah urutan baris; cari ulang posisi baris via URL file agar
-    // spreadsheet_row_number yang dicatat tidak basi (edit/hapus bisa salah baris).
-    let finalRow = rowIndex;
-    if (metadata._lokasi_simpan_url) {
-      const located = locateDetailRowByUrl_(sheet, metadata._lokasi_simpan_url);
-      if (located) finalRow = located;
-    }
+    SpreadsheetApp.flush();
+    const order = orderSavedDetailRow_(sheet, activity, subActivity, metadata, rowIndex);
 
     return {
       spreadsheetId: ss.getId(),
       spreadsheetUrl: ss.getUrl(),
       sheetName: sheet.getName(),
-      rowNumber: finalRow
+      rowNumber: order.rowNumber,
+      warning: order.warning
     };
   },
 
@@ -753,40 +754,7 @@ const SpreadsheetService = {
     const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
     const sheet = ensureDetailSheet_(ss, activity, subActivity);
     
-    let targetRow = rowNumber;
-
-    if (fileId) {
-      const maxRows = sheet.getLastRow();
-      let foundRow = -1;
-      
-      if (maxRows >= DETAIL_DATA_START_ROW) {
-        const urlCol = getDetailStartColumn_(sheet) + DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
-        if (targetRow >= DETAIL_DATA_START_ROW && targetRow <= maxRows) {
-           const hintUrl = sheet.getRange(targetRow, urlCol).getFormula();
-           if (hintUrl && hintUrl.indexOf(fileId) !== -1) {
-             foundRow = targetRow;
-           }
-        }
-        
-        if (foundRow === -1) {
-           const formulas = sheet.getRange(DETAIL_DATA_START_ROW, urlCol, maxRows - DETAIL_DATA_START_ROW + 1, 1).getFormulas();
-           const values = sheet.getRange(DETAIL_DATA_START_ROW, urlCol, maxRows - DETAIL_DATA_START_ROW + 1, 1).getValues();
-           for (let i = 0; i < formulas.length; i++) {
-             const cellContent = (formulas[i][0] || values[i][0] || '').toString();
-             if (cellContent.indexOf(fileId) !== -1) {
-               foundRow = DETAIL_DATA_START_ROW + i;
-               break;
-             }
-           }
-        }
-      }
-
-      if (foundRow !== -1) {
-        targetRow = foundRow;
-      } else {
-        return null;
-      }
-    }
+    const targetRow = fileId ? locateDetailRowByUrl_(sheet, fileId) : rowNumber;
 
     if (!targetRow || targetRow < DETAIL_DATA_START_ROW) return null;
 

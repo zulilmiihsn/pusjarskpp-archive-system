@@ -127,6 +127,7 @@ const ArchiveController = {
            const savedMeta = JSON.parse(log.metadata_json);
            if (savedMeta.metadata) {
              if (!metadata.nomor_surat && savedMeta.metadata.nomor_surat) metadata.nomor_surat = savedMeta.metadata.nomor_surat;
+             if (!metadata.jenis_naskah && savedMeta.metadata.jenis_naskah) metadata.jenis_naskah = savedMeta.metadata.jenis_naskah;
              if (!metadata.satuan && savedMeta.metadata.satuan) metadata.satuan = savedMeta.metadata.satuan;
              if (!metadata.ket && savedMeta.metadata.ket) metadata.ket = savedMeta.metadata.ket;
              if (savedMeta.metadata.uraian_informasi_item) metadata.uraian_informasi_item = savedMeta.metadata.uraian_informasi_item;
@@ -286,7 +287,7 @@ const ArchiveController = {
          const actualDeletedRow = SpreadsheetService.deleteArchiveRowAndReorder(activity, subActivity, Number(log.spreadsheet_row_number) || 0, log.final_file_id);
          if (actualDeletedRow) {
              rekapWarning = refreshArchiveRekap_(activity, subActivity, {}).warning;
-             ConfigRepository.decrementArchiveLogRows(log.spreadsheet_file_id, actualDeletedRow);
+             ConfigRepository.decrementArchiveLogRows(log.spreadsheet_file_id, actualDeletedRow, log.activity_id, log.sub_activity_id);
          } else {
              // If we couldn't delete from the sheet (e.g. out of bounds and fileId not found), it might already be gone.
              // We allow the config log deletion to proceed so the UI clears it.
@@ -834,7 +835,8 @@ const ArchiveController = {
       if (freshLog.final_file_id || rowHint) {
         existingRowData = SpreadsheetService.getArchiveRowByFileId(activity, subActivity, freshLog.final_file_id, rowHint) || {};
       }
-      const currentRowNumber = existingRowData._resolved_row_number || rowHint || 0;
+      const currentRowNumber = existingRowData._resolved_row_number || 0;
+      if (!currentRowNumber) throw new Error('Baris detail surat tidak dapat dipastikan. Periksa tautan Drive di spreadsheet sebelum mengedit.');
       let originalItemNumber = existingRowData.nomor_item_arsip || '';
       if (!originalItemNumber && freshLog.metadata_json) {
         try {
@@ -873,12 +875,9 @@ const ArchiveController = {
       }
       metadata._lokasi_simpan_url = fileUrl;
 
+      let updatedRow;
       try {
-        if (metadata._resolved_row_number) {
-          SpreadsheetService.updateArchiveRow(activity, subActivity, parseInt(metadata._resolved_row_number, 10), metadata);
-        } else if (freshLog.spreadsheet_row_number) {
-          SpreadsheetService.updateArchiveRow(activity, subActivity, parseInt(freshLog.spreadsheet_row_number, 10), metadata);
-        }
+        updatedRow = SpreadsheetService.updateArchiveRow(activity, subActivity, currentRowNumber, metadata);
       } catch (sheetError) {
         if (renamedFile) {
           try { renamedFile.setName(previousFileName); } catch (restoreError) {
@@ -901,7 +900,8 @@ const ArchiveController = {
 
       ConfigRepository.updateArchiveLog(payload.archiveId, {
         metadata_json: newMetadataJson,
-        final_file_name: finalFileName
+        final_file_name: finalFileName,
+        spreadsheet_row_number: updatedRow.rowNumber
       });
 
       CacheHelper.invalidate(year);
@@ -931,7 +931,7 @@ const ArchiveController = {
         status: STATUS.COMPLETED,
         finalFile: finalFileDto || { id: log.final_file_id, name: finalFileName },
         metadata: metadata,
-        warning: [rekap.warning, editWarning].filter(Boolean).join(' ')
+        warning: [updatedRow.warning, rekap.warning, editWarning].filter(Boolean).join(' ')
       };
     }, 30000);
   },
@@ -1317,22 +1317,24 @@ function _adoptRow_(row, listing, activity, subActivity, result, activityResult,
   activityResult.scannedRows++;
   subResult.scannedRows++;
 
-  const sheetKey = cleanId_(listing.spreadsheetId) + ':' + row.rowNumber;
-  if (existingKeys[sheetKey]) {
+  const sheetKey = detailArchiveRowKey_(listing.spreadsheetId, activity.activity_id, subActivity.sub_activity_id, row.rowNumber);
+  const finalFileName = row.metadata.lokasi_simpan || row.metadata.uraian_informasi_item || '';
+  const finalFileMatch = row.fileId ? fileIndex?.byId[row.fileId] : lookupArchiveFile_(fileIndex, finalFileName);
+  const fileId = row.fileId || finalFileMatch?.file.getId();
+  if (fileId ? existingKeys['file:' + fileId] : existingKeys[sheetKey]) {
     result.skippedExisting++;
     activityResult.skippedExisting++;
     subResult.skippedExisting++;
     return;
   }
 
-  const finalFileName = row.metadata.lokasi_simpan || row.metadata.uraian_informasi_item || row.metadata.uraian_informasi_item || '';
-  const finalFileMatch = lookupArchiveFile_(fileIndex, finalFileName);
   const finalFile = finalFileMatch ? finalFileMatch.file : null;
   const targetFolderInfo = finalFileMatch ? finalFileMatch.folderInfo : null;
   if (!finalFile && finalFileName) {
     result.missingFileMatches++;
     activityResult.missingFileMatches++;
     subResult.missingFileMatches++;
+    if (row.fileId) return;
   }
   subResult.importable++;
   result.imported++;
@@ -1380,7 +1382,7 @@ function _adoptRow_(row, listing, activity, subActivity, result, activityResult,
  * @return {{exact: Object, normalized: Object}}
  */
 function buildArchiveFileIndex_(folderId) {
-  const index = { exact: {}, normalized: {} };
+  const index = { exact: {}, normalized: {}, byId: Object.create(null) };
   if (!folderId) return index;
 
   let rootName = 'Unknown';
@@ -1426,6 +1428,7 @@ function buildArchiveFileIndex_(folderId) {
             file: { getId: () => item.id, getName: () => item.name }, 
             folderInfo: { id: cur.id, name: cur.name, path: cur.path } 
           };
+          index.byId[item.id] = entry;
           if (!(item.name in index.exact)) index.exact[item.name] = entry;
           const norm = normalizeFileLookupName_(item.name);
           if (norm && !(norm in index.normalized)) index.normalized[norm] = entry;

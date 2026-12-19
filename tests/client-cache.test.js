@@ -93,6 +93,12 @@ test('Auto-parse menimpa default konteks tetapi tidak isian pengguna', () => {
   };
   const html = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
   vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientProcess' });
+  const utils = fs.readFileSync(path.join(__dirname, '..', 'ClientUtils.html'), 'utf8');
+  vm.runInContext(utils.replace(/<\/?script>/g, ''), client, { filename: 'ClientUtils' });
+  assert.equal(client.normalizeDateToIso('18/12/2026'), '2026-12-18');
+  assert.equal(client.normalizeDateToIso('05/12/2026'), '2026-12-05');
+  assert.equal(client.normalizeDateToIso('2026-12-18T00:00:00+08:00'), '2026-12-18');
+  assert.equal(client.normalizeDateToIso(''), '');
   const filled = client.autoFillParseFields_({
     kode_klasifikasi: { value: 'HK.01' },
     klasifikasi_akses: { value: 'Terbatas' },
@@ -106,6 +112,87 @@ test('Auto-parse menimpa default konteks tetapi tidak isian pengguna', () => {
   // Nilai yang sudah diisi pengguna (bukan default konteks) tidak ditimpa.
   assert.equal(inputs.nomor_surat.value, '999/XX/2025');
   assert.equal(client.state.draft.metadata.nomor_surat, undefined);
+  client.document.getElementById = id => id === 'meta-jenis_naskah' ? inputs.jenis_naskah : null;
+  client.selectJenisNaskah_('Surat Masuk');
+  assert.equal(client.autoFillParseFields_({ jenis_naskah: { value: 'Surat Keluar' } }), 0);
+  assert.equal(inputs.jenis_naskah.value, 'Surat Masuk');
+});
+
+test('Nomor surat kosong atau validasi server gagal tidak mengosongkan form Kutim', async () => {
+  const client = createCache();
+  const file = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
+  vm.runInContext(file.replace(/<\/?script>/g, ''), client);
+  const button = { disabled: false, classList: { add() {}, remove() {} } };
+  const draft = {
+    fields: [{ field_name: 'nomor_surat', is_required: 'TRUE' }],
+    metadata: { uraian_informasi_item: 'Surat Kutim' },
+    sourceFile: { id: 'source' }
+  };
+  client.document = { getElementById: () => button };
+  client.getAuthGeneration = () => 1;
+  client.showFieldError_ = field => assert.equal(field, 'nomor_surat');
+  client.collectMetadata = () => ({ ...draft.metadata });
+  client.awaitSourceFileId_ = async () => 'source';
+  client.snapshotDraftState_ = () => ({ draftCopy: draft });
+  client.resetFormAfterSubmit_ = () => assert.fail('Form tidak boleh direset saat validasi gagal');
+  client.showSteppedProcessToast = () => ({ error() {} });
+  client.showToast = () => {};
+  client.errorMessage = err => err.message;
+  client.draftFixture = draft;
+  vm.runInContext("state.view = 'process'; state.draft = draftFixture;", client);
+  const calls = [];
+  client.api = async name => { calls.push(name); throw new Error('Validasi gagal'); };
+  await client.handleFinalize();
+  assert.deepEqual(calls, []);
+  draft.metadata.nomor_surat = '007/KUTIM/2026';
+  await client.handleFinalize();
+  assert.deepEqual(calls, ['archiveStep_validate']);
+  assert.equal(vm.runInContext('state.draft', client), draft);
+  assert.equal(draft.metadata.uraian_informasi_item, 'Surat Kutim');
+  assert.equal(button.disabled, false);
+});
+
+test('Form berikutnya bisa diisi saat penulisan surat sebelumnya tertunda', async () => {
+  const client = createCache();
+  const file = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
+  vm.runInContext(file.replace(/<\/?script>/g, ''), client);
+  const button = { disabled: false, classList: { add() {}, remove() {} } };
+  const getDraft = () => vm.runInContext('state.draft', client);
+  client.document = { getElementById: () => button };
+  client.getAuthGeneration = () => 1;
+  client.collectMetadata = () => ({ ...getDraft().metadata });
+  client.awaitSourceFileId_ = async () => 'source';
+  client.snapshotDraftState_ = () => ({ draftCopy: getDraft() });
+  client.resetFormAfterSubmit_ = () => vm.runInContext('state.draft = { fields: [], metadata: {} }', client);
+  client.invalidateHistory_ = () => {};
+  const messages = [];
+  client.showToast = message => messages.push(message);
+  client.showSteppedProcessToast = () => ({ advance() {}, complete() {}, error() {} });
+  client.errorMessage = error => error.message;
+  vm.runInContext("state.view = 'process'; state.draft = { fields: [], metadata: { nomor_surat: '101' } };", client);
+  let markWriting;
+  const writing = new Promise(resolve => { markWriting = resolve; });
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  client.api = async (name, payload) => {
+    calls.push(name);
+    if (name === 'archiveStep_validate') return { metadata: payload.metadata, sourceFileId: 'source' };
+    if (name === 'archiveStep_copyFile') return { finalFileId: 'final' };
+    assert.equal(name, 'archiveStep_writeAndLog');
+    assert.equal(payload.metadata.nomor_surat, '101');
+    markWriting();
+    return pending;
+  };
+  const save = client.handleFinalize();
+  await Promise.race([writing, save.then(() => assert.fail('Penulisan harus masih berlangsung'))]);
+  getDraft().metadata.nomor_surat = '102';
+  await client.handleFinalize();
+  assert.match(messages.at(-1), /Surat sebelumnya masih disimpan/);
+  finish({});
+  await save;
+  assert.equal(getDraft().metadata.nomor_surat, '102');
+  assert.deepEqual(calls, ['archiveStep_validate', 'archiveStep_copyFile', 'archiveStep_writeAndLog']);
 });
 
 test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi baru', async () => {

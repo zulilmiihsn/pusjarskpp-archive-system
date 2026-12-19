@@ -139,7 +139,10 @@ const ConfigRepository = {
       const logEntry = objectFromHeaders_(headers, r);
       const spreadsheetId = ssCol !== -1 ? cleanId_(r[ssCol] || '') : '';
       const rowNumber = rowCol !== -1 ? String(r[rowCol] || '').trim() : '';
-      if (spreadsheetId && rowNumber) map[spreadsheetId + ':' + rowNumber] = logEntry;
+      if (spreadsheetId && rowNumber) {
+        const sheetKey = detailArchiveRowKey_(spreadsheetId, logEntry.activity_id, logEntry.sub_activity_id, rowNumber);
+        map[sheetKey] = logEntry;
+      }
       const finalFileId = fileCol !== -1 ? cleanId_(r[fileCol] || '') : '';
       if (finalFileId) map['file:' + finalFileId] = logEntry;
     });
@@ -397,7 +400,28 @@ const ConfigRepository = {
     });
   },
 
-  decrementArchiveLogRows: function(spreadsheetFileId, thresholdRow) {
+  updateArchiveLogRowPointers: function(spreadsheetId, activityId, subActivityId, rowByFile) {
+    const sheet = this.getConfigSpreadsheet().getSheetByName(CONFIG_SHEETS.ARCHIVE_LOG);
+    if (!sheet || sheet.getLastRow() < 2 || !rowByFile.size) return;
+    const headers = getHeaders_(sheet);
+    const columns = ['spreadsheet_file_id', 'activity_id', 'sub_activity_id', 'final_file_id', 'spreadsheet_row_number']
+      .map(name => headers.indexOf(name));
+    if (columns.some(col => col < 0)) throw new Error('Header riwayat arsip belum lengkap.');
+    const [bookCol, actCol, subCol, fileCol, rowCol] = columns;
+    const count = sheet.getLastRow() - 1;
+    const data = sheet.getRange(2, 1, count, Math.max(...columns) + 1).getDisplayValues();
+    let changed = false;
+    const next = data.map(row => {
+      const position = cleanId_(row[bookCol]) === spreadsheetId && row[actCol] === activityId && row[subCol] === subActivityId
+        ? rowByFile.get(cleanId_(row[fileCol])) : null;
+      if (!position || position === Number(row[rowCol])) return [row[rowCol]];
+      changed = true;
+      return [position];
+    });
+    if (changed) sheet.getRange(2, rowCol + 1, count, 1).setValues(next);
+  },
+
+  decrementArchiveLogRows: function(spreadsheetFileId, thresholdRow, activityId, subActivityId) {
     if (!spreadsheetFileId || !thresholdRow) return 0;
     return withLock_(() => {
       const ss = this.getConfigSpreadsheet();
@@ -411,8 +435,13 @@ const ConfigRepository = {
       const rowCol = headers.indexOf('spreadsheet_row_number');
       if (ssCol === -1 || rowCol === -1) return 0;
 
-      // Baca HANYA dua kolom yang relevan (file_id & row_number), bukan seluruh sheet.
+      // Posisi baris hanya bergeser pada tab sub-kegiatan yang dihapus.
+      const activityCol = headers.indexOf('activity_id');
+      const subActivityCol = headers.indexOf('sub_activity_id');
+      if (activityCol < 0 || subActivityCol < 0) return 0;
       const n = lastRow - 1;
+      const activities = sheet.getRange(2, activityCol + 1, n, 1).getDisplayValues();
+      const subActivities = sheet.getRange(2, subActivityCol + 1, n, 1).getDisplayValues();
       const ssVals = sheet.getRange(2, ssCol + 1, n, 1).getDisplayValues();
       const rowVals = sheet.getRange(2, rowCol + 1, n, 1).getDisplayValues();
 
@@ -423,7 +452,8 @@ const ConfigRepository = {
       const newColumn = [];
       for (let i = 0; i < n; i++) {
         let cell = rowVals[i][0];
-        if (cleanId_(ssVals[i][0]) === targetSs) {
+        if (cleanId_(ssVals[i][0]) === targetSs &&
+            activities[i][0] === activityId && subActivities[i][0] === subActivityId) {
           const rowNum = parseInt(rowVals[i][0], 10);
           if (!isNaN(rowNum) && rowNum > thresholdRow) {
             cell = rowNum - 1;

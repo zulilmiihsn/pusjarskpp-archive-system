@@ -538,6 +538,10 @@ function cleanupOrphanedLainLainSheets(payload) {
   return wrapApi_(() => SubActivityController.cleanupOrphanedLainLainSheets(payload || {}));
 }
 
+function sortSubActivityByDate(payload) {
+  return wrapApi_(() => SubActivityController.sortSubActivityByDate(payload || {}));
+}
+
 function cleanupAllOrphanedSheets(payload) {
   return wrapApi_(() => SubActivityController.cleanupAllOrphanedSheets(payload || {}));
 }
