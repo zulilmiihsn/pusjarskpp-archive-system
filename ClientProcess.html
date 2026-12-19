@@ -651,7 +651,12 @@
       });
       metadata._nomor_item_arsip_mode = 'AUTO';
 
-      const breadcrumb = state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
+      // Preselect folder/breadcrumb hanya sah bila sub terpilih cocok;
+      // preselect kegiatan/sub dikonsumsi sekali saat render pertama,
+      // sedangkan folder/breadcrumb bisa tertinggal dari konteks lama.
+      const preselectMatchesSub = Boolean(state.preselectedSubActivityId && sub &&
+        state.preselectedSubActivityId === sub.sub_activity_id);
+      const breadcrumb = preselectMatchesSub && state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
         ? state.preselectedFolderBreadcrumb
         : [activity ? activity.activity_name : '', sub ? sub.sub_activity_name : ''].filter(Boolean);
 
@@ -665,10 +670,10 @@
           ...metadata,
           _nomor_item_arsip_mode: 'AUTO'
         },
-        targetFolderId: state.preselectedTargetFolderId || (sub ? sub.folder_id : ''),
-        targetFolderName: state.preselectedTargetFolderName || (sub ? sub.sub_activity_name : ''),
+        targetFolderId: (preselectMatchesSub ? state.preselectedTargetFolderId : '') || (sub ? sub.folder_id : ''),
+        targetFolderName: (preselectMatchesSub ? state.preselectedTargetFolderName : '') || (sub ? sub.sub_activity_name : ''),
         folderBreadcrumb: breadcrumb,
-        targetLocked: Boolean(state.preselectedTargetFolderId),
+        targetLocked: Boolean(preselectMatchesSub && state.preselectedTargetFolderId),
         finalFileName: ''
       };
 
@@ -817,6 +822,25 @@
       state.draftPrompted = true;
       if (typeof clearProcessStateFromLocal === 'function') {
         clearProcessStateFromLocal();
+      }
+      // "Mulai Baru" membersihkan isi draf, bukan konteksnya: pertahankan
+      // kegiatan/sub/folder yang sedang dipilih agar render ulang konsisten.
+      if (state.draft) {
+        if (state.draft.activity && state.draft.activity.activity_id) {
+          state.preselectedActivityId = state.draft.activity.activity_id;
+        }
+        if (state.draft.subActivity && state.draft.subActivity.sub_activity_id) {
+          state.preselectedSubActivityId = state.draft.subActivity.sub_activity_id;
+        }
+        if (state.draft.targetFolderId) {
+          state.preselectedTargetFolderId = state.draft.targetFolderId;
+        }
+        if (state.draft.targetFolderName) {
+          state.preselectedTargetFolderName = state.draft.targetFolderName;
+        }
+        if (state.draft.folderBreadcrumb && state.draft.folderBreadcrumb.length) {
+          state.preselectedFolderBreadcrumb = state.draft.folderBreadcrumb.slice();
+        }
       }
       state.draft = null;
       _parseResults = null;
@@ -1046,7 +1070,9 @@
         state.preselectedFolderBreadcrumb = state.draft.folderBreadcrumb.slice();
       }
     } else {
-      const breadcrumb = state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
+      const preselectMatchesSub = Boolean(state.preselectedSubActivityId && sub &&
+        state.preselectedSubActivityId === sub.sub_activity_id);
+      const breadcrumb = preselectMatchesSub && state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
         ? state.preselectedFolderBreadcrumb
         : [activity.activity_name, sub.sub_activity_name].filter(Boolean);
 
@@ -1057,10 +1083,10 @@
         sourceFile: state.selectedFile || { id: '', name: '', url: '' },
         fields,
         metadata: newMetadata,
-        targetFolderId: state.preselectedTargetFolderId || sub.folder_id || '',
-        targetFolderName: state.preselectedTargetFolderName || sub.sub_activity_name || '',
+        targetFolderId: (preselectMatchesSub ? state.preselectedTargetFolderId : '') || sub.folder_id || '',
+        targetFolderName: (preselectMatchesSub ? state.preselectedTargetFolderName : '') || sub.sub_activity_name || '',
         folderBreadcrumb: breadcrumb,
-        targetLocked: Boolean(state.preselectedTargetFolderId),
+        targetLocked: Boolean(preselectMatchesSub && state.preselectedTargetFolderId),
         finalFileName: ''
       };
     }

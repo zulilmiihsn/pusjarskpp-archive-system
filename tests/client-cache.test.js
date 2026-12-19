@@ -308,6 +308,88 @@ test('Ganti kegiatan/sub manual membuka kunci folder lama dan menyegarkan breadc
   assert.equal(client.state.preselectedFolderBreadcrumb.join('/'), 'Kepemimpinan/PKN Tk.II Angkatan X Tahun 2026');
 });
 
+test('Mulai Baru dari banner draf mempertahankan konteks kegiatan/sub/folder', () => {
+  const handlers = {};
+  const buttons = {
+    'restore-draft-btn': { addEventListener: (ev, fn) => { handlers.restore = fn; } },
+    'clear-draft-btn': { addEventListener: (ev, fn) => { handlers.clear = fn; } }
+  };
+  const client = loadProcessClient({
+    document: {
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      getElementById(id) { return buttons[id] || null; },
+      addEventListener() {}
+    }
+  });
+  client.showToast = () => {};
+  client.renderProcess = () => {};
+  client.state = {
+    draftPrompted: false,
+    preselectedActivityId: null,
+    preselectedSubActivityId: null,
+    preselectedTargetFolderId: '',
+    preselectedTargetFolderName: '',
+    preselectedFolderBreadcrumb: [],
+    draft: {
+      activity: { activity_id: 'lain_lain' },
+      subActivity: { sub_activity_id: '07_testing' },
+      targetFolderId: 'folder-testing',
+      targetFolderName: '07. Testing',
+      folderBreadcrumb: ['Lain-lain', '07. Testing']
+    }
+  };
+  client.bindDraftBanner();
+  handlers.clear();
+  assert.equal(client.state.draft, null);
+  assert.equal(client.state.preselectedActivityId, 'lain_lain');
+  assert.equal(client.state.preselectedSubActivityId, '07_testing');
+  assert.equal(client.state.preselectedTargetFolderId, 'folder-testing');
+  assert.equal(client.state.preselectedFolderBreadcrumb.join('/'), 'Lain-lain/07. Testing');
+});
+
+test('Draft segar mengabaikan preselect folder/breadcrumb yang tidak cocok sub terpilih', () => {
+  const selects = {
+    'activity-id': { value: 'kepemimpinan' },
+    'sub-activity-id': { value: 'sub-pkn' }
+  };
+  const client = loadProcessClient({
+    document: {
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      getElementById(id) { return selects[id] || null; },
+      addEventListener() {}
+    }
+  });
+  client.state = {
+    editMode: false,
+    preselectedActivityId: null,
+    preselectedSubActivityId: null,
+    preselectedTargetFolderId: 'folder-testing',
+    preselectedTargetFolderName: '07. Testing',
+    preselectedFolderBreadcrumb: ['Lain-lain', '07. Testing'],
+    bootstrap: {
+      activities: [{
+        activity_id: 'kepemimpinan',
+        activity_name: 'Kepemimpinan',
+        laci_no: '01',
+        subActivities: [{
+          sub_activity_id: 'sub-pkn',
+          sub_activity_name: 'PKN Tk.II Angkatan X Tahun 2026',
+          folder_id: 'folder-pkn',
+          default_kode_klasifikasi: 'PDP.07.1'
+        }]
+      }],
+      fields: []
+    },
+    draft: null
+  };
+  client.updateDraft(false);
+  assert.equal(client.state.draft.targetFolderId, 'folder-pkn');
+  assert.equal(client.state.draft.targetLocked, false);
+  assert.equal(client.state.draft.folderBreadcrumb.join('/'), 'Kepemimpinan/PKN Tk.II Angkatan X Tahun 2026');
+});
+
 test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi baru', async () => {
   const client = createCache();
   let attempts = 0;
