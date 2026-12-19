@@ -1034,10 +1034,16 @@
       state.draft.subActivity = sub;
       state.draft.fields = fields;
       state.draft.metadata = newMetadata;
-      if (!state.draft.targetLocked) {
+      // Folder terkunci hanya berlaku selama sub terpilih cocok dengannya.
+      // Ganti konteks manual ke sub lain harus membuka kunci + breadcrumb.
+      if (!state.draft.targetLocked || (sub.folder_id && sub.folder_id !== state.draft.targetFolderId)) {
         state.draft.targetFolderId = sub.folder_id || '';
         state.draft.targetFolderName = sub.sub_activity_name || '';
         state.draft.folderBreadcrumb = [activity.activity_name, sub.sub_activity_name].filter(Boolean);
+        state.draft.targetLocked = false;
+        state.preselectedTargetFolderId = '';
+        state.preselectedTargetFolderName = '';
+        state.preselectedFolderBreadcrumb = state.draft.folderBreadcrumb.slice();
       }
     } else {
       const breadcrumb = state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
@@ -1902,6 +1908,20 @@
     if (snap.prevNomorItemArsip && !isNaN(snap.prevNomorItemArsip)) {
       nextNomorItemArsip = String(parseInt(snap.prevNomorItemArsip, 10) + 1).padStart(2, '0');
     }
+    if (!snap.editMode) {
+      // Pertahankan konteks terakhir (kegiatan/sub/folder) untuk entri
+      // berikutnya; tanpa ini render ulang jatuh ke kegiatan pertama
+      // sementara breadcrumb/target lama tetap menempel.
+      if (snap.activityId) state.preselectedActivityId = snap.activityId;
+      if (snap.subActivityId) state.preselectedSubActivityId = snap.subActivityId;
+      if (snap.targetFolderId) state.preselectedTargetFolderId = snap.targetFolderId;
+      if (snap.draftCopy && snap.draftCopy.targetFolderName) {
+        state.preselectedTargetFolderName = snap.draftCopy.targetFolderName;
+      }
+      if (snap.draftCopy && snap.draftCopy.folderBreadcrumb && snap.draftCopy.folderBreadcrumb.length) {
+        state.preselectedFolderBreadcrumb = snap.draftCopy.folderBreadcrumb.slice();
+      }
+    }
     state.draft = null;
     state.editMode = false;
     state.editReturnFolder = null;
@@ -2148,6 +2168,9 @@
           invalidateViewCache('archive_folder');
         }
         if (progressToast) progressToast.complete(result.warning || 'Selesai: ' + (result.finalFile ? result.finalFile.name : ''));
+        if (reset && typeof showToast === 'function') {
+          showToast('Item tersimpan. Form siap untuk item berikutnya.');
+        }
       } catch (error) {
         if (!reset && state.view === 'process' && state.draft === draft) {
           progressToast.error();

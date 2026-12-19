@@ -195,6 +195,119 @@ test('Form berikutnya bisa diisi saat penulisan surat sebelumnya tertunda', asyn
   assert.deepEqual(calls, ['archiveStep_validate', 'archiveStep_copyFile', 'archiveStep_writeAndLog']);
 });
 
+function loadProcessClient(extra) {
+  const fakeInput = value => ({
+    value,
+    classList: {
+      _s: new Set(),
+      contains(c) { return this._s.has(c); },
+      add(c) { this._s.add(c); },
+      remove(c) { this._s.delete(c); }
+    },
+    dispatchEvent() {}
+  });
+  const client = vm.createContext(Object.assign({
+    console,
+    setTimeout,
+    clearTimeout,
+    Event: class { constructor(type) { this.type = type; } },
+    document: {
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      getElementById() { return null; },
+      addEventListener() {}
+    },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }
+  }, extra || {}));
+  client.window = client;
+  client.scrollTo = () => {};
+  client.invalidateViewCache = () => {};
+  client.updateFileName = () => {};
+  const html = fs.readFileSync(path.join(__dirname, '..', 'ClientProcess.html'), 'utf8');
+  vm.runInContext(html.replace(/<\/?script>/g, ''), client, { filename: 'ClientProcess' });
+  return client;
+}
+
+test('Reset setelah simpan mempertahankan konteks kegiatan/sub/folder terakhir', () => {
+  const client = loadProcessClient();
+  client.state = {
+    editMode: false,
+    draft: { metadata: { nomor_item_arsip: '01' } },
+    preselectedActivityId: '',
+    preselectedSubActivityId: '',
+    preselectedTargetFolderId: '',
+    preselectedTargetFolderName: '',
+    preselectedFolderBreadcrumb: []
+  };
+  client.renderProcess = () => {};
+  client.resetFormAfterSubmit_({
+    editMode: false,
+    activityId: 'lain_lain',
+    subActivityId: '07_testing',
+    targetFolderId: 'folder-testing',
+    prevNomorItemArsip: '01',
+    draftCopy: {
+      targetFolderName: '07. Testing',
+      folderBreadcrumb: ['Lain-lain', '07. Testing']
+    }
+  });
+  assert.equal(client.state.preselectedActivityId, 'lain_lain');
+  assert.equal(client.state.preselectedSubActivityId, '07_testing');
+  assert.equal(client.state.preselectedTargetFolderId, 'folder-testing');
+  assert.deepEqual(client.state.preselectedFolderBreadcrumb, ['Lain-lain', '07. Testing']);
+});
+
+test('Ganti kegiatan/sub manual membuka kunci folder lama dan menyegarkan breadcrumb', () => {
+  const selects = {
+    'activity-id': { value: 'kepemimpinan' },
+    'sub-activity-id': { value: 'sub-pkn' }
+  };
+  const client = loadProcessClient({
+    document: {
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      getElementById(id) { return selects[id] || null; },
+      addEventListener() {}
+    }
+  });
+  client.state = {
+    editMode: false,
+    preselectedTargetFolderId: 'folder-testing',
+    preselectedTargetFolderName: '07. Testing',
+    preselectedFolderBreadcrumb: ['Lain-lain', '07. Testing'],
+    bootstrap: {
+      activities: [{
+        activity_id: 'kepemimpinan',
+        activity_name: 'Kepemimpinan',
+        laci_no: '01',
+        subActivities: [{
+          sub_activity_id: 'sub-pkn',
+          sub_activity_name: 'PKN Tk.II Angkatan X Tahun 2026',
+          folder_id: 'folder-pkn',
+          default_kode_klasifikasi: 'PDP.07.1'
+        }]
+      }],
+      fields: []
+    },
+    draft: {
+      targetLocked: true,
+      targetFolderId: 'folder-testing',
+      targetFolderName: '07. Testing',
+      folderBreadcrumb: ['Lain-lain', '07. Testing'],
+      metadata: { nomor_surat: '005/TES/I/2026' },
+      activity: { activity_id: 'lain_lain' },
+      subActivity: { sub_activity_id: '07_testing' }
+    }
+  };
+  client.updateDraft(true);
+  assert.equal(client.state.draft.targetFolderId, 'folder-pkn');
+  assert.equal(client.state.draft.targetLocked, false);
+  assert.equal(client.state.draft.folderBreadcrumb.join('/'), 'Kepemimpinan/PKN Tk.II Angkatan X Tahun 2026');
+  assert.equal(client.state.preselectedTargetFolderId, '');
+  assert.equal(client.state.preselectedFolderBreadcrumb.join('/'), 'Kepemimpinan/PKN Tk.II Angkatan X Tahun 2026');
+});
+
 test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi baru', async () => {
   const client = createCache();
   let attempts = 0;
