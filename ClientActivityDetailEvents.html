@@ -30,7 +30,12 @@
     }
     hideElementAnimated(deleteModal);
     const card = document.querySelector('.tall-card[data-sub-id="' + currentDeleteSubId + '"]');
-    if (card) card.style.display = 'none';
+    const undoHide = hideRowWithEmptyState_(card, {
+      container: card ? card.closest('.subs-grid') : null,
+      rowSelector: '.tall-card',
+      emptyHtml: typeof activityDetailEmptySubsHtml_ === 'function' ? activityDetailEmptySubsHtml_() : '',
+      hideWhenEmpty: true
+    });
 
     try {
       const result = await api('deleteSubActivity', {
@@ -45,7 +50,7 @@
       showToast('Sub-kegiatan dinonaktifkan dari menu aktif.');
     } catch (error) {
       showToast('Gagal menonaktifkan: ' + errorMessage(error));
-      if (card) card.style.display = '';
+      undoHide();
     } finally {
       if (deleteSubmitBtn) {
         deleteSubmitBtn.disabled = false;
@@ -61,7 +66,12 @@
     }
     hideElementAnimated(trashModal);
     const card = document.querySelector('.tall-card[data-sub-id="' + currentTrashSubId + '"]');
-    if (card) card.style.display = 'none';
+    const undoHide = hideRowWithEmptyState_(card, {
+      container: card ? card.closest('.subs-grid') : null,
+      rowSelector: '.tall-card',
+      emptyHtml: typeof activityDetailEmptySubsHtml_ === 'function' ? activityDetailEmptySubsHtml_() : '',
+      hideWhenEmpty: true
+    });
 
     try {
       const result = await api('trashSubActivityFolder', {
@@ -76,7 +86,7 @@
       showToast('Sub-kegiatan dihapus.');
     } catch (error) {
       showToast('Gagal memindahkan folder: ' + errorMessage(error));
-      if (card) card.style.display = '';
+      undoHide();
     } finally {
       if (trashSubmitBtn) {
         trashSubmitBtn.disabled = false;

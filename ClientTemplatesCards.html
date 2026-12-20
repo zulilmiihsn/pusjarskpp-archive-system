@@ -198,14 +198,21 @@
         const pt = showProcessToast('Menghapus templat...');
 
         const row = button.closest('.file-list-card');
-        if (row) row.style.display = 'none';
+        const grid = row ? row.closest('.template-grid') : null;
+        const undoHide = hideRowWithEmptyState_(row, {
+          container: grid,
+          rowSelector: '.file-list-card',
+          emptyTarget: grid ? grid.parentElement : null,
+          emptyHtml: '<div class="empty">Kategori ini belum memiliki berkas templat.</div>',
+          hideWhenEmpty: true
+        });
 
         try {
           await api('deleteTemplate', { fileId: fileId });
           pt.success('Templat dihapus.');
           await reloadTpl();
         } catch (e) {
-          if (row) row.style.display = '';
+          undoHide();
           pt.error('Gagal hapus: ' + (e.message || String(e)));
           button.disabled = false;
         }

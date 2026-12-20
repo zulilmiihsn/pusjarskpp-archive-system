@@ -113,7 +113,14 @@
       if (button.dataset.folderId) window._optimisticDeletedFolders.add(button.dataset.folderId);
     }
     const row = button.closest('.tall-card') || button.closest('.archive-list-row');
-    if (row) row.style.display = 'none';
+    const foldersRegion = document.getElementById('archive-folders-region');
+    const undoHide = hideRowWithEmptyState_(row, {
+      container: foldersRegion,
+      rowSelector: '.tall-card-folder',
+      countEl: document.getElementById('archive-folder-count'),
+      hideTarget: foldersRegion,
+      hideWhenEmpty: true
+    });
 
     const apiName = isSubFolder ? 'trashSubActivityFolder' : 'trashArchiveFolder';
     const payload = isSubFolder
@@ -130,8 +137,12 @@
     if (isSubFolder && result && result.bootstrap) {
       state.bootstrap = result.bootstrap;
       populateDashboardNav();
-    } else if (!result && row) {
-      row.style.display = ''; // restore on fail
+    } else if (!result) {
+      if (window._optimisticDeletedFolders) {
+        if (isSubFolder) window._optimisticDeletedFolders.delete(button.dataset.subId);
+        if (button.dataset.folderId) window._optimisticDeletedFolders.delete(button.dataset.folderId);
+      }
+      undoHide();
     }
     button.disabled = false;
   }
@@ -143,7 +154,15 @@
     // OPTIMISTIC DELETE
     if (window._optimisticDeletedFiles) window._optimisticDeletedFiles.add(button.dataset.fileId);
     const row = button.closest('.archive-list-row');
-    if (row) row.style.display = 'none';
+    const isDokumen = Boolean(row && row.closest('#archive-dokumen-list'));
+    const undoHide = hideRowWithEmptyState_(row, {
+      container: document.getElementById(isDokumen ? 'archive-dokumen-list' : 'archive-surat-list'),
+      rowSelector: '.archive-list-row',
+      countEl: document.getElementById(isDokumen ? 'archive-dokumen-count' : 'archive-surat-count'),
+      emptyTarget: document.getElementById(isDokumen ? 'archive-dokumen-body' : 'archive-surat-body'),
+      emptyHtml: isDokumen ? archiveDokumenBodyHtml([]) : archiveSuratBodyHtml([], false),
+      hideWhenEmpty: true
+    });
 
     const result = await archiveFolderAction('trashArchiveFile', {
       fileId: button.dataset.fileId,
@@ -152,7 +171,10 @@
       year: (state && state.selectedYear) || (state && state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || ''
     }, context, 'Dokumen dan baris spreadsheet berhasil dihapus.', 'Menghapus dokumen "' + button.dataset.fileName + '"...');
 
-    if (!result && row) row.style.display = ''; // restore on fail
+    if (!result) {
+      if (window._optimisticDeletedFiles) window._optimisticDeletedFiles.delete(button.dataset.fileId);
+      undoHide();
+    }
     button.disabled = false;
   }
 

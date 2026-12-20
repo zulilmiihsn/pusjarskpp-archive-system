@@ -239,4 +239,54 @@
     const requestId = String(err.requestId || '');
     return requestId ? base + ' (Referensi: ' + requestId.slice(0, 8) + ')' : base;
   }
+
+  /**
+   * Optimistically hide a deleted row/card, update an optional count label, and
+   * show an empty-state placeholder when zero visible siblings remain. Returns undo().
+   */
+  function hideRowWithEmptyState_(row, opts) {
+    if (!row) return function () {};
+    opts = opts || {};
+    const prevDisplay = row.style.display;
+    row.style.display = 'none';
+    const container = opts.container || row.parentElement;
+    const rowSelector = opts.rowSelector || '';
+    const countEl = opts.countEl || null;
+    const prevCountText = countEl ? countEl.textContent : '';
+    const visible = container && rowSelector
+      ? Array.from(container.querySelectorAll(rowSelector)).filter(function (el) { return el.style.display !== 'none'; })
+      : [];
+    if (countEl && rowSelector) {
+      const suffix = prevCountText.indexOf('+') !== -1 ? '+' : '';
+      countEl.textContent = opts.rawCount ? String(visible.length) : `(${visible.length}${suffix})`;
+    }
+    const hideTarget = opts.hideTarget || container;
+    let prevHideDisplay = '';
+    let emptyEl = null;
+    const becameEmpty = Boolean(container && rowSelector && visible.length === 0);
+    if (becameEmpty) {
+      if (opts.hideWhenEmpty && hideTarget) {
+        prevHideDisplay = hideTarget.style.display;
+        hideTarget.style.display = 'none';
+      }
+      if (opts.emptyHtml) {
+        const target = opts.emptyTarget || container.parentElement;
+        if (target) {
+          const temp = document.createElement('div');
+          temp.innerHTML = opts.emptyHtml;
+          emptyEl = temp.firstElementChild || temp;
+          emptyEl.dataset.optimisticEmpty = '1';
+          target.appendChild(emptyEl);
+        }
+      }
+    }
+    return function undo() {
+      row.style.display = prevDisplay;
+      if (countEl) countEl.textContent = prevCountText;
+      if (emptyEl && emptyEl.parentElement) emptyEl.remove();
+      if (becameEmpty && opts.hideWhenEmpty && hideTarget) {
+        hideTarget.style.display = prevHideDisplay;
+      }
+    };
+  }
 </script>

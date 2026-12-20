@@ -205,7 +205,10 @@
           const pt = showProcessToast('Menghapus kategori "' + name + '"...');
 
           const row = button.closest('.tall-card-template-cat');
-          if (row) row.style.display = 'none';
+          const undoHide = hideRowWithEmptyState_(row, {
+            container: row ? row.parentElement : null,
+            rowSelector: '.tall-card-template-cat'
+          });
 
           api('deleteTemplateCategory', { categoryId: id })
             .then(function () {
@@ -216,7 +219,7 @@
               reloadTpl();
             })
             .catch(function (error) {
-              if (row) row.style.display = '';
+              undoHide();
               button.disabled = false;
               pt.error('Gagal hapus: ' + (error.message || error));
             });

@@ -263,15 +263,28 @@
     button.disabled = true;
 
     const row = button.closest('.acc-row');
-    const originalDisplay = row ? row.style.display : '';
-    if (row) row.style.display = 'none';
+    const section = row ? row.closest('.acc-section') : null;
+    const undoRow = hideRowWithEmptyState_(row, {
+      container: section ? section.querySelector('.acc-section-body') : null,
+      rowSelector: '.acc-row',
+      countEl: section ? section.querySelector('.acc-section-count') : null,
+      rawCount: true,
+      hideTarget: section,
+      hideWhenEmpty: true
+    });
+    const wrap = document.getElementById('accounts-table-wrap');
+    const remainingSections = wrap ? Array.from(wrap.querySelectorAll('.acc-section')).filter(s => s.style.display !== 'none') : [];
+    const undoWrap = section && remainingSections.length === 0 && wrap
+      ? hideRowWithEmptyState_(section, { container: wrap, rowSelector: '.acc-section', emptyTarget: wrap, emptyHtml: accountsTable([], {}) })
+      : function () {};
 
     try {
       await api('deleteAccount', { accountId: button.dataset.accountId });
       pt.success('Akun "' + username + '" dinonaktifkan.');
       loadAccountsTable(currentAccountPage);
     } catch (error) {
-      if (row) row.style.display = originalDisplay;
+      undoWrap();
+      undoRow();
       button.disabled = false;
       pt.error('Gagal: ' + errorMessage(error));
     }
