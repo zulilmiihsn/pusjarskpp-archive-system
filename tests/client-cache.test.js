@@ -68,6 +68,34 @@ test('Cache kedaluwarsa dimuat ulang sekali dan daftar 120 file tetap lengkap', 
   assert.equal(calls, 1);
 });
 
+test('Startup version sync tidak membuang cache dan markViewCacheStale hanya menandai folder terkait', async () => {
+  const client = createCache();
+  let finishA;
+  const pendingA = new Promise((resolve) => { finishA = resolve; });
+  const firstA = client.getCachedOrFetch('archive_folder', { folderId: 'A', pageSize: 60 }, () => pendingA);
+  // Simulasi getSystemVersion baru selesai saat fetch Sub A masih berjalan (0 -> 15)
+  vm.runInContext('_versionTracker.version = 15;', client);
+  finishA({ files: [{ id: 'fA1' }] });
+  await firstA;
+  assert.ok(client.getCachedView('archive_folder', { folderId: 'A', pageSize: 60 }), 'Cache Sub A harus tersimpan meski version baru selesai saat startup');
+
+  // Seed Sub B lalu tandai HANYA Sub B stale — Sub A harus tetap cache-hit 0 fetch
+  client.setCachedView('archive_folder', { folderId: 'B', pageSize: 60 }, { files: [{ id: 'fB1' }] }, 15);
+  client.markViewCacheStale('archive_folder', { folderId: 'B' });
+
+  let callsA = 0;
+  let callsB = 0;
+  const resA = await client.getCachedOrFetch('archive_folder', { folderId: 'A', pageSize: 60 }, async () => { callsA++; return { files: [] }; });
+  const resB = await client.getCachedOrFetch('archive_folder', { folderId: 'B', pageSize: 60 }, async () => { callsB++; return { files: [{ id: 'fB2' }] }; });
+  assert.equal(resA.source, 'cache');
+  assert.equal(callsA, 0);
+  assert.equal(resB.source, 'stale-revalidated');
+  assert.equal(resB.data.files[0].id, 'fB1');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(callsB, 1);
+  assert.equal(client.getCachedView('archive_folder', { folderId: 'B', pageSize: 60 }).data.files[0].id, 'fB2');
+});
+
 test('Operasi tulis tetap menunggu antrean server dan hanya mengirim satu permintaan', async () => {
   const client = createCache();
   loadHtmlGroup(client, 'ClientApi');

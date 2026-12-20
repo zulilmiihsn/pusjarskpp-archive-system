@@ -78,7 +78,11 @@
     _parseResults = null;
     _parseDone = false;
     clearProcessStateFromLocal();
-    invalidateViewCache('archive_folder');
+    if (typeof markViewCacheStale === 'function') {
+      markViewCacheStale('archive_folder', snap && snap.targetFolderId ? { folderId: snap.targetFolderId } : null);
+    } else if (typeof invalidateViewCache === 'function') {
+      invalidateViewCache('archive_folder');
+    }
     renderProcess();
 
     if (!snap.editMode && state.draft && state.draft.metadata) {

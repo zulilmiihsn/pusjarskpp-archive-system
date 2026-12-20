@@ -37,14 +37,42 @@
 
     if (viewName === 'accounts') {
       if (typeof renderAccounts === 'function') {
-        renderAccounts(true); // Akan dimodifikasi untuk SWR in-place di file ClientAccounts
+        renderAccounts(true);
         return;
       }
     }
 
     if (viewName === 'tutorials') {
       if (typeof renderTutorials === 'function') {
-        renderTutorials(true); // Silent update, tidak merusak modal yang terbuka
+        renderTutorials(true);
+        return;
+      }
+    }
+
+    if (viewName === 'templates') {
+      if (typeof renderTemplates === 'function') {
+        renderTemplates(true);
+        return;
+      }
+    }
+
+    if (viewName === 'audit') {
+      if (typeof renderAuditLog === 'function') {
+        renderAuditLog(true);
+        return;
+      }
+    }
+
+    if (viewName === 'inactive') {
+      if (typeof renderInactiveSubActivities === 'function') {
+        renderInactiveSubActivities(true);
+        return;
+      }
+    }
+
+    if (viewName === 'history') {
+      if (typeof renderHistory === 'function') {
+        renderHistory(undefined, true);
         return;
       }
     }

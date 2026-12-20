@@ -6,9 +6,10 @@
     const isModalOpen = Array.from(document.querySelectorAll('.modal-backdrop')).some(el => el && el.style.display !== 'none' && el.style.display !== '');
     if (isSilentUpdate && isModalOpen) return;
 
-    const cached = isViewCacheValid('accounts') ? getCachedView('accounts') : null;
+    const cacheParams = { page: currentAccountPage, pageSize: 50 };
+    const cached = getCachedView('accounts', cacheParams);
 
-    if (cached) {
+    if (cached && cached.data) {
       const wrap = document.getElementById('accounts-table-wrap');
       if (isSilentUpdate && wrap) {
         wrap.innerHTML = accountsTable(cached.data.items || [], cached.data);
@@ -23,14 +24,13 @@
     }
 
     try {
-      const result = await getCachedOrFetch('accounts_' + currentAccountPage, null, function () {
-        return api('listAccounts', { page: currentAccountPage, pageSize: 50 });
+      const result = await getCachedOrFetch('accounts', cacheParams, function () {
+        return api('listAccounts', cacheParams);
       });
       if (rid !== currentRenderId()) return;
-
       if (isSilentUpdate && isModalOpen) return;
 
-      if (result.source === 'fresh') {
+      if (result.source === 'fresh' || !cached) {
         setContent(accountsPageHtml(result.data.items || [], result.data));
         bindAccountEvents();
         bindAccountTableActions();
@@ -47,7 +47,7 @@
       }
     } catch (error) {
       if (rid !== currentRenderId()) return;
-      if (!isSilentUpdate) {
+      if (!isSilentUpdate && !cached) {
         setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
       }
     }
@@ -190,9 +190,10 @@
 
   async function loadAccountsTable(pageToLoad) {
     const p = pageToLoad || currentAccountPage;
+    const cacheParams = { page: p, pageSize: 50 };
     try {
-      const resp = await api('listAccounts', { page: p, pageSize: 50 });
-      setCachedView('accounts_' + p, null, resp, getCurrentDataVersion());
+      const resp = await api('listAccounts', cacheParams);
+      setCachedView('accounts', cacheParams, resp, getCurrentDataVersion());
       const wrap = document.getElementById('accounts-table-wrap');
       if (wrap) wrap.innerHTML = accountsTable(resp.items || [], resp);
       bindAccountTableActions();

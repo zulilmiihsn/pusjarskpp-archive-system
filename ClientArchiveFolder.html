@@ -155,18 +155,29 @@
 
     const crumb = buildArchiveBreadcrumb(context);
     const colorTheme = getActivityColor(context.activity ? context.activity.activity_id : '');
+    const cached = typeof getCachedView === 'function' && typeof archiveListParams_ === 'function'
+      ? getCachedView('archive_folder', archiveListParams_(context))
+      : null;
+    const initialBodyHtml = cached && cached.data
+      ? archiveFolderContentHtml(cached.data, context)
+      : `<div class="empty" id="archive-folder-loading">${loadingHtml('Memuat isi folder...')}</div>`;
+    if (cached && cached.data && cached.data.current && cached.data.current.name) {
+      state.selectedFolderName = cached.data.current.name;
+    }
     setContent(`
       ${archiveFolderHeaderHtml_(context, crumb, colorTheme)}
       ${convertParentModalHtml_(context)}
 
-      <div id="archive-folder-content" class="archive-folder-content">
-        <div class="empty" id="archive-folder-loading">${loadingHtml('Memuat isi folder...')}</div>
-      </div>
+      <div id="archive-folder-content" class="archive-folder-content">${initialBodyHtml}</div>
 
       ${archiveFolderModalHtml()}
     `);
 
     bindArchiveFolderShell(context);
+    if (cached && cached.data) {
+      bindArchiveFolderContent(cached.data, context);
+      bindArchiveResizer_();
+    }
     loadArchiveFolderContent(context);
   }
 

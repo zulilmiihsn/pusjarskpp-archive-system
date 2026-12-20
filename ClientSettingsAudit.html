@@ -46,20 +46,25 @@
 
   function bindAuditRefreshButton_() {
     document.getElementById('refresh-audit')?.addEventListener('click', () => {
-      invalidateViewCache('audit');
-      renderAuditLog();
+      markViewCacheStale('audit');
+      renderAuditLog(true);
     });
   }
 
-  async function renderAuditLog() {
+  async function renderAuditLog(isSilentUpdate) {
     const rid = currentRenderId();
     const cacheParams = { limit: 150 };
     const cached = getCachedView('audit', cacheParams);
 
-    if (cached) {
-      setContent(auditPageHtml(cached.data || []));
-      bindAuditRefreshButton_();
-    } else {
+    if (cached && cached.data) {
+      const wrap = isSilentUpdate ? document.getElementById('audit-table-wrap') : null;
+      if (wrap) {
+        wrap.innerHTML = auditTable(cached.data || []);
+      } else {
+        setContent(auditPageHtml(cached.data || []));
+        bindAuditRefreshButton_();
+      }
+    } else if (!isSilentUpdate) {
       showLoading('Memuat log aktivitas...');
     }
 
@@ -67,7 +72,7 @@
       const result = await getCachedOrFetch('audit', cacheParams, () => api('getAdminAuditLogs', cacheParams));
       if (rid !== currentRenderId()) return;
 
-      if (result.source === 'fresh') {
+      if (result.source === 'fresh' || !cached) {
         setContent(auditPageHtml(result.data || []));
         bindAuditRefreshButton_();
       } else if (result.source === 'stale-revalidated') {
@@ -81,7 +86,9 @@
       }
     } catch (error) {
       if (rid !== currentRenderId()) return;
-      setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+      if (!cached && !isSilentUpdate) {
+        setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+      }
     }
   }
 

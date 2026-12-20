@@ -79,6 +79,7 @@ function loadProcessClient(extra) {
   client.window = client;
   client.scrollTo = () => {};
   client.invalidateViewCache = () => {};
+  client.markViewCacheStale = () => {};
   loadHtmlGroup(client, 'ClientProcess');
   client.updateFileName = () => {};
   return client;

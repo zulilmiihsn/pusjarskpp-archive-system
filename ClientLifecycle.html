@@ -106,16 +106,16 @@
      Returns { data, source: 'cache' | 'fresh' | 'stale-revalidated' }
      - source='cache': hit, instant, do not refetch
      - source='fresh': no cache, fetched from server
-     - source='stale-revalidated': cache was stale (>30s), returned cached, refetched in background
+     - source='stale-revalidated': cache was stale, returned cached, refetched in background
   */
   async function getCachedOrFetch(viewName, params, fetchFn) {
     const key = cacheKey(viewName, params);
     const entry = getCachedView(viewName, params);
     const currentVersion = getCurrentDataVersion();
     const versionOk = isCacheVersionValid(entry, currentVersion);
+    const startAuthGen = typeof getAuthGeneration === 'function' ? getAuthGeneration() : 0;
 
-    // Kasus 1: Cache ada, masih segar (di bawah 30s) DAN versinya valid.
-    // Langsung gunakan cache tanpa memanggil server di latar belakang.
+    // Kasus 1: Cache ada, masih segar DAN versinya valid -> instan 0 ms tanpa hit server.
     if (entry && versionOk && isCacheFresh(entry)) {
       return { data: entry.data, source: 'cache' };
     }
@@ -123,8 +123,13 @@
     function load() {
       const pending = Promise.resolve().then(fetchFn).then(data => {
         // Respons lama tidak boleh mengisi cache sesudah logout atau invalidasi.
-        if (_inflightFetches[key] === pending && currentVersion === getCurrentDataVersion()) {
-          setCachedView(viewName, params, data, currentVersion);
+        // Saat startup (currentVersion == null), izinkan simpan dengan versi terbaru
+        // yang baru tiba dari getSystemVersion selama sesi auth tetap sama.
+        const latestVersion = getCurrentDataVersion();
+        const sameAuth = (typeof getAuthGeneration === 'function' ? getAuthGeneration() : 0) === startAuthGen;
+        const versionSafe = currentVersion == null || currentVersion === latestVersion;
+        if (_inflightFetches[key] === pending && sameAuth && versionSafe) {
+          setCachedView(viewName, params, data, latestVersion);
         }
         return data;
       }).finally(() => {

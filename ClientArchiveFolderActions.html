@@ -3,7 +3,7 @@
     const actionToast = showProcessToast(loadingMessage || 'Memproses...', true);
     try {
       const result = await api(apiName, payload);
-      invalidateViewCache('archive_folder');
+      markViewCacheStale('archive_folder', context && context.folderId ? { folderId: context.folderId } : null);
       if (state.view === 'archive_folder' && state.selectedFolderId === context.folderId) {
         await loadArchiveFolderContent(context);
       }
@@ -34,7 +34,7 @@
       if (loadToast) removeToast(loadToast);
       if (res && res.error) { showToast(res.error); return; }
       showToast('Dokumen ' + catName + ' berhasil ditambahkan!');
-      invalidateViewCache('archive_folder');
+      markViewCacheStale('archive_folder', context && context.folderId ? { folderId: context.folderId } : null);
       await loadArchiveFolderContent(context);
     } catch (err) {
       if (loadToast) removeToast(loadToast);
@@ -73,7 +73,7 @@
         year: state.bootstrap.settings.currentYear
       });
       loadToast.success('Dokumen ' + newCatName + ' berhasil diperbarui!');
-      invalidateViewCache('archive_folder');
+      markViewCacheStale('archive_folder', context && context.folderId ? { folderId: context.folderId } : null);
       loadArchiveFolderContent(context); // Silent reload
     } catch (err) {
       // Restore UI on failure
@@ -136,7 +136,7 @@
           sourceFileId: fileId, repairHistoryOnly: true
         });
         invalidateHistory_();
-        invalidateViewCache('archive_folder');
+        markViewCacheStale('archive_folder', context && context.folderId ? { folderId: context.folderId } : null);
         await loadArchiveFolderContent(context);
         showToast('Riwayat dipulihkan tanpa menambah baris spreadsheet.');
         return;
@@ -237,7 +237,7 @@
         showToast('Sub-kegiatan dan rangkuman diperbarui.');
       }
       refs.close();
-      invalidateViewCache('archive_folder');
+      markViewCacheStale('archive_folder', context && context.folderId ? { folderId: context.folderId } : null);
       await loadArchiveFolderContent(context);
     } catch (error) {
       showToast(errorMessage(error));

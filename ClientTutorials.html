@@ -11,7 +11,13 @@
     const isModalOpen = Array.from(document.querySelectorAll('.modal-backdrop')).some(el => el && el.style.display !== 'none' && el.style.display !== '');
     if (isSilentUpdate && isModalOpen) return;
 
-    if (!isSilentUpdate && !_tutorialsData) {
+    const cached = typeof getCachedView === 'function' ? getCachedView('tutorials', null) : null;
+    if (cached && cached.data) _tutorialsData = cached.data;
+
+    if (_tutorialsData && !isSilentUpdate) {
+      setContent(tutorialsPageHtml(_tutorialsData));
+      bindTutorialEvents();
+    } else if (!isSilentUpdate && !_tutorialsData) {
       showLoading('Memuat video tutorial...');
     }
 
@@ -22,11 +28,13 @@
       if (rid !== currentRenderId()) return;
       _tutorialsData = result.data || [];
 
-      setContent(tutorialsPageHtml(_tutorialsData));
-      bindTutorialEvents();
+      if (result.source === 'fresh' || isSilentUpdate || !cached) {
+        setContent(tutorialsPageHtml(_tutorialsData));
+        bindTutorialEvents();
+      }
     } catch (error) {
       if (rid !== currentRenderId()) return;
-      if (!isSilentUpdate) {
+      if (!isSilentUpdate && !_tutorialsData) {
         setContent('<div class="panel panel-pad"><div class="error">' + esc(errorMessage(error)) + '</div></div>');
       }
     }

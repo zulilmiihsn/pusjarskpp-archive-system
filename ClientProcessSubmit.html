@@ -8,7 +8,7 @@
       }
     }
     const errMsg = errorMessage(error);
-    invalidateViewCache('archive_folder');
+    markViewCacheStale('archive_folder', snap && snap.targetFolderId ? { folderId: snap.targetFolderId } : null);
     if (error && (error.code === 'ARCHIVE_WRITE_UNCERTAIN' || error.code === 'ARCHIVE_DUPLICATE' || error.serverMayStillBeRunning)) {
       showToast(errMsg, true);
       return;
@@ -142,7 +142,7 @@
           const bucket = window._optimisticAddedFiles[snap.targetFolderId] || [];
           if (!bucket.some(function (f) { return f.id === optFile.id; })) bucket.unshift(optFile);
           window._optimisticAddedFiles[snap.targetFolderId] = bucket;
-          invalidateViewCache('archive_folder');
+          markViewCacheStale('archive_folder', snap && snap.targetFolderId ? { folderId: snap.targetFolderId } : null);
         }
         if (progressToast) progressToast.complete(result.warning || 'Selesai: ' + (result.finalFile ? result.finalFile.name : ''));
         if (reset && typeof showToast === 'function') {

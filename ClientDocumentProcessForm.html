@@ -192,7 +192,7 @@
     }
 
     removeToast(loadingToast);
-    if (successCount > 0) invalidateViewCache('archive_folder');
+    if (successCount > 0) markViewCacheStale('archive_folder', sub && sub.folder_id ? { folderId: sub.folder_id } : null);
 
     if (failCount === 0) {
       showToast(successCount + ' dokumen berhasil ditautkan ke ' + sub.sub_activity_name + '.');

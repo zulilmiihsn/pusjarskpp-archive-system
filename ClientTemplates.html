@@ -18,9 +18,6 @@
   const _themeStyleCache = {};
 
   async function ensureTemplatesData() {
-    if (_templatesData) {
-      return _templatesData;
-    }
     if (_templatesPromise) {
       return _templatesPromise;
     }
@@ -43,9 +40,11 @@
 
   async function renderTemplates(isSilentUpdate) {
     const rid = currentRenderId();
+    const cached = typeof getCachedView === 'function' ? getCachedView('templates', null) : null;
+    if (cached && cached.data) _templatesData = cached.data;
 
-    // Show loading skeleton immediately if data isn't ready
-    if (!_templatesData) {
+    // Show loading skeleton ONLY on cold visit when no cached data exists
+    if (!_templatesData && !isSilentUpdate) {
       showLoading('Memuat template item...');
     }
 
@@ -252,13 +251,13 @@
 
   async function reloadTpl(modalTarget, isSilentUpdate) {
     _templateReloadModalTarget = modalTarget || '';
-    if (!isSilentUpdate) {
-      _templatesData = null;
-      _templatesPromise = null;
+    _templatesPromise = null;
+    if (typeof markViewCacheStale === 'function' && _templatesData) {
+      markViewCacheStale('templates');
     } else {
-      _templatesPromise = null;
+      _templatesData = null;
+      invalidateViewCache('templates');
     }
-    invalidateViewCache('templates', null);
     await renderTemplates(isSilentUpdate);
   }
 </script>

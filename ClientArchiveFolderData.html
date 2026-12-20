@@ -58,9 +58,13 @@
     // SWR: selalu paint dari cache yang ada (abaikan versi) supaya tidak flash
     // spinner saat refresh. Revalidasi versi ditangani getCachedOrFetch di bawah.
     const cached = getCachedView('archive_folder', cacheParams);
+    const alreadyMounted = Boolean(container.querySelector('.archive-folder-grid'));
     if (cached) {
       state.selectedFolderName = cached.data.current ? cached.data.current.name : context.folderName;
-      paintArchiveFolderContent(cached.data, context);
+      if (!alreadyMounted || cached.data !== window._lastArchivePaintedData_) {
+        paintArchiveFolderContent(cached.data, context);
+        window._lastArchivePaintedData_ = cached.data;
+      }
     } else {
       container.innerHTML = loadingHtml('Memuat isi folder...');
     }
@@ -69,10 +73,11 @@
         return api('listArchiveFolder', cacheParams, { timeoutMs: 45000 });
       });
       if (rid !== currentRenderId()) return;
-      if (wrapped.source === 'fresh' || wrapped.source === 'stale-revalidated' || wrapped.source === 'cache') {
+      if (wrapped.source === 'fresh' || wrapped.source === 'stale-revalidated' || (wrapped.source === 'cache' && wrapped.data !== window._lastArchivePaintedData_)) {
         const result = wrapped.data;
         state.selectedFolderName = result.current ? result.current.name : context.folderName;
         paintArchiveFolderContent(result, context);
+        window._lastArchivePaintedData_ = result;
       }
 
       // Drive link is rendered synchronously as Buka Folder Item

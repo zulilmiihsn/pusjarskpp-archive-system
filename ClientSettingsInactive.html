@@ -1,22 +1,28 @@
 <script>
   function bindInactiveRefreshButton_() {
     document.getElementById('refresh-inactive')?.addEventListener('click', () => {
-      invalidateViewCache('inactive');
-      renderInactiveSubActivities();
+      markViewCacheStale('inactive');
+      renderInactiveSubActivities(true);
     });
   }
 
-  async function renderInactiveSubActivities() {
+  async function renderInactiveSubActivities(isSilentUpdate) {
     const rid = currentRenderId();
     const year = state.bootstrap && state.bootstrap.settings ? state.bootstrap.settings.currentYear : null;
     const params = { year: year };
     const cached = getCachedView('inactive', params);
 
-    if (cached) {
-      setContent(inactivePageHtml(cached.data || []));
-      bindInactiveRefreshButton_();
-      bindInactiveSubActivityActions();
-    } else {
+    if (cached && cached.data) {
+      const wrap = isSilentUpdate ? document.getElementById('inactive-table-wrap') : null;
+      if (wrap) {
+        wrap.innerHTML = inactiveSubActivityTable(cached.data || []);
+        bindInactiveSubActivityActions();
+      } else {
+        setContent(inactivePageHtml(cached.data || []));
+        bindInactiveRefreshButton_();
+        bindInactiveSubActivityActions();
+      }
+    } else if (!isSilentUpdate) {
       showLoading('Memuat arsip nonaktif...');
     }
 
@@ -24,7 +30,7 @@
       const result = await getCachedOrFetch('inactive', params, () => api('getInactiveSubActivities', { year: year }));
       if (rid !== currentRenderId()) return;
 
-      if (result.source === 'fresh') {
+      if (result.source === 'fresh' || !cached) {
         setContent(inactivePageHtml(result.data || []));
         bindInactiveRefreshButton_();
         bindInactiveSubActivityActions();
@@ -41,7 +47,9 @@
       }
     } catch (error) {
       if (rid !== currentRenderId()) return;
-      setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+      if (!cached && !isSilentUpdate) {
+        setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+      }
     }
   }
 

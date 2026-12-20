@@ -9,7 +9,7 @@
      - If cache exists but stale (10s passed): show cached, refetch in background.
      - If cache exists but version changed: invalidate, refetch synchronously.
   */
-  const VIEW_FRESHNESS_MS = 10000;
+  const VIEW_FRESHNESS_MS = 60000;
   const VIEW_CACHE_MAX_ENTRIES = 200;
   const VERSION_POLL_INTERVAL_MS = 60000;
   // Timeout harus mengikuti kelas operasi. google.script.run tidak dapat dibatalkan
@@ -143,6 +143,31 @@
       .sort((a, b) => a.ts - b.ts)
       .slice(0, keys.length - maxEntries)
       .forEach(x => delete viewCache[x.k]);
+  }
+
+  function matchesCacheFilter_(entryParams, filterParams) {
+    if (!filterParams) return true;
+    if (!entryParams) return false;
+    return Object.keys(filterParams).every(function (k) {
+      return filterParams[k] == null || String(entryParams[k]) === String(filterParams[k]);
+    });
+  }
+
+  function markViewCacheStale(viewName, filterParams) {
+    const prefix = viewName ? (viewName + ':') : '';
+    const matchKey = function (k) { return !viewName || k === viewName || k.indexOf(prefix) === 0; };
+    for (const k of Object.keys(viewCache)) {
+      if (!matchKey(k) || !matchesCacheFilter_(viewCache[k].params, filterParams)) continue;
+      viewCache[k].ts = 0;
+      viewCache[k].version = '__stale__';
+      delete _inflightFetches[k];
+      try { sessionStorage.setItem('pa_cache_' + k, JSON.stringify(viewCache[k])); } catch (e) { console.warn('sessionStorage stale write failed:', e); }
+    }
+    if (!filterParams) {
+      for (const k of Object.keys(_inflightFetches)) {
+        if (matchKey(k)) delete _inflightFetches[k];
+      }
+    }
   }
 
   function invalidateViewCache(viewName) {

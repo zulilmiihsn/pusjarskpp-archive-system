@@ -43,9 +43,8 @@
     document.getElementById('btn-add-tutorial')?.addEventListener('click', () => openTutorialForm());
     document.getElementById('btn-add-tutorial-empty')?.addEventListener('click', () => openTutorialForm());
     document.getElementById('tutorial-refresh')?.addEventListener('click', () => {
-      invalidateViewCache('tutorials');
-      _tutorialsData = null;
-      renderTutorials();
+      markViewCacheStale('tutorials');
+      renderTutorials(true);
     });
 
     if (grid) bindCardAdminActions(grid);
@@ -96,9 +95,8 @@
           });
           showToast('Video tutorial berhasil disimpan');
           closeTutorialForm();
-          invalidateViewCache('tutorials');
-          _tutorialsData = null;
-          renderTutorials();
+          markViewCacheStale('tutorials');
+          renderTutorials(true);
         } catch (err) {
           showToast('Gagal menyimpan tutorial: ' + errorMessage(err));
           submitBtn.disabled = false;
@@ -131,9 +129,8 @@
         try {
           await api('deleteTutorial', { tutorialId: id, title: title });
           showToast('Tutorial berhasil dihapus');
-          invalidateViewCache('tutorials');
-          _tutorialsData = null;
-          renderTutorials();
+          markViewCacheStale('tutorials');
+          renderTutorials(true);
         } catch (err) {
           showToast('Gagal menghapus tutorial: ' + errorMessage(err));
           renderTutorials();

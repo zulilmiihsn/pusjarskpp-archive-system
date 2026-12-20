@@ -3,37 +3,19 @@
 
   function invalidateHistory_() {
     currentHistoryPage = 1;
+    if (typeof invalidateViewCache === 'function') invalidateViewCache('history');
     if (!state.bootstrap) return;
     state.bootstrap.history = null;
     state.bootstrap.historyMeta = null;
   }
 
-  async function renderHistory(pageToLoad) {
-    const p = pageToLoad || currentHistoryPage;
-    let rows = [];
-    let meta = null;
-
-    if (p === 1 && state.bootstrap && state.bootstrap.history && state.bootstrap.historyMeta) {
-      rows = state.bootstrap.history;
-      meta = state.bootstrap.historyMeta;
-    } else {
-      showLoading('Memuat riwayat...');
-      try {
-        const resp = await api('getHistory', { page: p, pageSize: 50 });
-        rows = resp.items || [];
-        meta = resp;
-        if (p === 1 && state.bootstrap) {
-          state.bootstrap.history = rows;
-          state.bootstrap.historyMeta = meta;
-        }
-      } catch (error) {
-        setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
-        return;
-      }
+  function paintHistoryPage_(rows, meta, isSilentUpdate) {
+    const wrap = isSilentUpdate ? document.getElementById('history-table-wrap') : null;
+    if (wrap) {
+      wrap.innerHTML = historyTable(rows || [], false, meta);
+      bindResumeButtons();
+      return;
     }
-
-    currentHistoryPage = p;
-
     setContent(`
       ${pageCardHtml({
         title: 'Riwayat Arsip',
@@ -50,6 +32,45 @@
       renderHistory(page);
     });
     bindResumeButtons();
+  }
+
+  async function renderHistory(pageToLoad, isSilentUpdate) {
+    const rid = currentRenderId();
+    const p = pageToLoad || currentHistoryPage;
+    currentHistoryPage = p;
+    const cacheParams = { page: p, pageSize: 50 };
+
+    if (p === 1 && state.bootstrap && state.bootstrap.history && state.bootstrap.historyMeta &&
+        typeof getCachedView === 'function' && !getCachedView('history', cacheParams)) {
+      const seeded = Object.assign({ items: state.bootstrap.history }, state.bootstrap.historyMeta);
+      setCachedView('history', cacheParams, seeded, getCurrentDataVersion());
+    }
+
+    const cached = typeof getCachedView === 'function' ? getCachedView('history', cacheParams) : null;
+    if (cached && cached.data) {
+      paintHistoryPage_(cached.data.items || [], cached.data, isSilentUpdate);
+    } else if (!isSilentUpdate) {
+      showLoading('Memuat riwayat...');
+    }
+
+    try {
+      const result = await getCachedOrFetch('history', cacheParams, () => api('getHistory', cacheParams));
+      if (rid !== currentRenderId()) return;
+      const resp = result.data || {};
+      const rows = resp.items || [];
+      if (p === 1 && state.bootstrap) {
+        state.bootstrap.history = rows;
+        state.bootstrap.historyMeta = resp;
+      }
+      if (result.source === 'fresh' || !cached) {
+        paintHistoryPage_(rows, resp, isSilentUpdate);
+      }
+    } catch (error) {
+      if (rid !== currentRenderId()) return;
+      if (!cached && !isSilentUpdate) {
+        setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+      }
+    }
   }
 
   function bindResumeButtons() {
