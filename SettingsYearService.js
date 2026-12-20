@@ -56,6 +56,10 @@ const SettingsYearImpl_ = {
         
         // Find document year folder under naskahDinas/2. Dokumen/Tahun {year}
         try {
+          // Do not expand deletion to sibling folders in environments without this legacy method.
+          if (!('getParentFolders' in folder) || typeof folder.getParentFolders !== 'function') {
+            throw new Error('Folder dokumen tidak diproses karena metode lama tidak tersedia.');
+          }
           const parentFolders = folder.getParentFolders();
           if (parentFolders.hasNext()) {
             const persuratanFolder = parentFolders.next();

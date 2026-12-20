@@ -1,5 +1,7 @@
 'use strict';
 
+const formulaSepCache_ = {};
+
 /**
  * SheetHelpers.js
  * Core shared sheet helpers: note-row cache, normalization, date formatting,
@@ -191,10 +193,9 @@ function formulaSep_(ssOrSheet) {
   }
   if (!ss || typeof ss.getId !== 'function') return ';';
 
-  if (!formulaSep_._m) formulaSep_._m = {};
   let ssId;
   try { ssId = ss.getId(); } catch (e) { return ';'; }
-  if (formulaSep_._m[ssId] !== undefined) return formulaSep_._m[ssId];
+  if (formulaSepCache_[ssId] !== undefined) return formulaSepCache_[ssId];
 
   let sep = ';';
   try {
@@ -205,6 +206,6 @@ function formulaSep_(ssOrSheet) {
   } catch (e) {
     console.warn('formulaSep_ locale gagal: ' + e.message);
   }
-  formulaSep_._m[ssId] = sep;
+  formulaSepCache_[ssId] = sep;
   return sep;
 }

@@ -102,7 +102,7 @@
       <div class="tutorial-card" data-id="${esc(t.tutorial_id)}" style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease; position: relative;">
         <div class="tutorial-thumb-wrap" style="position: relative; width: 100%; height: 0; padding-bottom: 56.25%; background: #181e29; cursor: pointer; overflow: hidden;">
           ${thumbUrl ? `
-            <img src="${esc(thumbUrl)}" alt="${esc(t.title)}" loading="lazy" style="position: absolute; top:0; left:0; width:100%; height:100%; object-fit: cover; transition: transform 0.25s ease;" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+            <img src="${esc(thumbUrl)}" alt="${esc(t.title)}" loading="lazy" style="position: absolute; top:0; left:0; width:100%; height:100%; object-fit: cover; transition: transform 0.25s ease;" data-thumbnail-fallback>
           ` : ''}
           <div style="position: absolute; top:0; left:0; width:100%; height:100%; display: ${thumbUrl ? 'none' : 'flex'}; flex-direction: column; align-items: center; justify-content: center; color: rgba(255,255,255,0.7); background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 8px; opacity: 0.85;">
@@ -181,9 +181,9 @@
     const isAdmin = isTutorialAdmin();
     const filtered = filterTutorialItems_(_tutorialsData);
 
-    grid.innerHTML = filtered.length > 0
+    setSafeHtml_(grid, filtered.length > 0
       ? filtered.map(t => tutorialCardHtml(t, isAdmin)).join('')
-      : tutorialEmptyHtml(isAdmin);
+      : tutorialEmptyHtml(isAdmin));
 
     if (isAdmin) {
       const addEmptyBtn = grid.querySelector('#btn-add-tutorial-empty');

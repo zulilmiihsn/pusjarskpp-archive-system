@@ -36,7 +36,7 @@ function getNextArchiveItemNumberFromValues_(values) {
 
 /**
  * Determine archive item numbering mode ('AUTO' or 'MANUAL').
- * @param {object} metadata
+ * @param {ArchiveMetadata} metadata
  * @return {string}
  */
 function getArchiveItemNumberMode_(metadata) {
@@ -46,8 +46,8 @@ function getArchiveItemNumberMode_(metadata) {
 /**
  * Build canonical context key identifying a specific activity/sub-activity archive target.
  * @param {*} year
- * @param {object} activity
- * @param {object} subActivity
+ * @param {ArchiveActivity} activity
+ * @param {ArchiveSubActivity} subActivity
  * @return {string}
  */
 function buildArchiveContextKey_(year, activity, subActivity) {
@@ -65,10 +65,10 @@ function buildArchiveContextKey_(year, activity, subActivity) {
  * Menjaga satu konteks arsip hanya memiliki satu sumber mapping yang tegas.
  * Config dapat diedit langsung di Spreadsheet, jadi invariant ini tetap harus
  * diperiksa saat runtime dan tidak boleh hanya mengandalkan UI Settings.
- * @param {object} config
+ * @param {{subActivities?: ArchiveSubActivity[]}} config
  * @param {*} year
- * @param {object} activity
- * @param {object} subActivity
+ * @param {ArchiveActivity} activity
+ * @param {ArchiveSubActivity} subActivity
  * @return {boolean}
  */
 function assertArchiveContextMappingInvariant_(config, year, activity, subActivity) {
@@ -125,7 +125,7 @@ function assertArchiveContextMappingInvariant_(config, year, activity, subActivi
 
 /**
  * Check whether metadata represents a persisted archive detail row.
- * @param {object} metadata
+ * @param {ArchiveMetadata} metadata
  * @return {boolean}
  */
 function isPersistedArchiveDetailRow_(metadata) {
@@ -136,8 +136,8 @@ function isPersistedArchiveDetailRow_(metadata) {
  * Nomor urut sub-kegiatan disimpan di sort_order.
  * no_folder pada config adalah nomor folder tingkat kegiatan, bukan kolom
  * "No Folder" per baris pada sheet Rekap.
- * @param {object} subActivity
- * @param {object} [activity]
+ * @param {ArchiveSubActivity} subActivity
+ * @param {ArchiveActivity} [activity]
  * @return {string}
  */
 function resolveSubActivityArchiveNumber_(subActivity, activity) {
@@ -148,8 +148,8 @@ function resolveSubActivityArchiveNumber_(subActivity, activity) {
 
 /**
  * Comparator sorting sub-activities by archive number.
- * @param {object} a
- * @param {object} b
+ * @param {ArchiveSubActivity} a
+ * @param {ArchiveSubActivity} b
  * @return {number}
  */
 function compareSubActivitiesByArchiveNumber_(a, b) {
@@ -200,8 +200,8 @@ function extractSubActivityOrdinal_(value) {
 
 /**
  * Infer local ordering rank for a sub-activity within its activity.
- * @param {object} subActivity
- * @param {object} [activity]
+ * @param {ArchiveSubActivity} subActivity
+ * @param {ArchiveActivity} [activity]
  * @return {number}
  */
 function inferSubActivityLocalOrder_(subActivity, activity) {
@@ -216,9 +216,9 @@ function inferSubActivityLocalOrder_(subActivity, activity) {
 
 /**
  * Comparator sorting sub-activities by local order and name.
- * @param {object} a
- * @param {object} b
- * @param {object} [activity]
+ * @param {ArchiveSubActivity} a
+ * @param {ArchiveSubActivity} b
+ * @param {ArchiveActivity} [activity]
  * @return {number}
  */
 function compareSubActivitiesByLocalOrder_(a, b, activity) {
@@ -235,9 +235,9 @@ function compareSubActivitiesByLocalOrder_(a, b, activity) {
  * Membuat satu urutan global 1..N untuk seluruh sub-kegiatan aktif pada satu tahun.
  * Sub-kegiatan nonaktif tetap ikut urutan lokal agar restore kembali ke posisi lama,
  * tetapi tidak memperoleh nomor global.
- * @param {Array<object>} activities
- * @param {Array<object>} subActivities
- * @return {{assignments: Array<object>, activeAssignments: Array<object>, totalActive: number, activityById: object}}
+ * @param {ArchiveActivity[]} activities
+ * @param {ArchiveSubActivity[]} subActivities
+ * @return {ArchiveNumberPlan}
  */
 function buildGlobalArchiveNumberPlan_(activities, subActivities) {
   const activeActivities = (activities || []).filter(function (activity) {
@@ -246,6 +246,7 @@ function buildGlobalArchiveNumberPlan_(activities, subActivities) {
     return Number(a.sort_order || 0) - Number(b.sort_order || 0) ||
       String(a.activity_id || '').localeCompare(String(b.activity_id || ''));
   });
+  /** @type {Record<string, ArchiveActivity>} */
   const activityById = {};
   activeActivities.forEach(function (activity) {
     activityById[String(activity.activity_id || '')] = activity;

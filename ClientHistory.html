@@ -12,7 +12,7 @@
   function paintHistoryPage_(rows, meta, isSilentUpdate) {
     const wrap = isSilentUpdate ? document.getElementById('history-table-wrap') : null;
     if (wrap) {
-      wrap.innerHTML = historyTable(rows || [], false, meta);
+      setSafeHtml_(wrap, historyTable(rows || [], false, meta));
       bindResumeButtons();
       return;
     }

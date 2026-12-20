@@ -12,7 +12,7 @@
     if (cached && cached.data) {
       const wrap = document.getElementById('accounts-table-wrap');
       if (isSilentUpdate && wrap) {
-        wrap.innerHTML = accountsTable(cached.data.items || [], cached.data);
+        setSafeHtml_(wrap, accountsTable(cached.data.items || [], cached.data));
         bindAccountTableActions();
       } else {
         setContent(accountsPageHtml(cached.data.items || [], cached.data));
@@ -37,7 +37,7 @@
       } else if (result.source === 'stale-revalidated') {
         const wrap = document.getElementById('accounts-table-wrap');
         if (wrap) {
-          wrap.innerHTML = accountsTable(result.data.items || [], result.data);
+          setSafeHtml_(wrap, accountsTable(result.data.items || [], result.data));
           bindAccountTableActions();
         } else {
           setContent(accountsPageHtml(result.data.items || [], result.data));
@@ -195,7 +195,7 @@
       const resp = await api('listAccounts', cacheParams);
       setCachedView('accounts', cacheParams, resp, getCurrentDataVersion());
       const wrap = document.getElementById('accounts-table-wrap');
-      if (wrap) wrap.innerHTML = accountsTable(resp.items || [], resp);
+      if (wrap) setSafeHtml_(wrap, accountsTable(resp.items || [], resp));
       bindAccountTableActions();
     } catch (error) {
       showToast(errorMessage(error));

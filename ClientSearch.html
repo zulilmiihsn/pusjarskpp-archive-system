@@ -139,7 +139,7 @@
 
     if (results.length === 0) {
       const q = document.getElementById('search-input') ? document.getElementById('search-input').value : '';
-      dropdown.innerHTML = '<div class="search-dropdown-empty">Tidak ada hasil untuk &lsquo;' + esc(q) + '&rsquo;</div>';
+      setSafeHtml_(dropdown, '<div class="search-dropdown-empty">Tidak ada hasil untuk &lsquo;' + esc(q) + '&rsquo;</div>');
       dropdown.classList.add('open');
       return;
     }
@@ -204,7 +204,7 @@
       }
     }
 
-    dropdown.innerHTML = html;
+    setSafeHtml_(dropdown, html);
     dropdown.classList.add('open');
 
     dropdown.querySelectorAll('.search-dropdown-item').forEach(function(el) {

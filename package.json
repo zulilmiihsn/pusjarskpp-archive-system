@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test tests && node scripts/verify-project.js",
+    "typecheck": "tsc -p jsconfig.json --noEmit",
     "lint": "eslint \"**/*.js\" && node scripts/lint-client-html.js",
     "clasp:status": "clasp status",
     "clasp:push": "node scripts/generate-assets.js && clasp push",
@@ -20,6 +21,11 @@
   "license": "ISC",
   "devDependencies": {
     "@google/clasp": "^3.3.0",
-    "eslint": "^10.4.1"
+    "@types/google-apps-script": "^2.0.19",
+    "@types/node": "^26.6.12",
+    "@types/punycode": "^2.1.4",
+    "dompurify": "^3.5.2",
+    "eslint": "^10.4.1",
+    "typescript": "5.9.3"
   }
 }

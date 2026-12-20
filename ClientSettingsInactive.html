@@ -15,7 +15,7 @@
     if (cached && cached.data) {
       const wrap = isSilentUpdate ? document.getElementById('inactive-table-wrap') : null;
       if (wrap) {
-        wrap.innerHTML = inactiveSubActivityTable(cached.data || []);
+        setSafeHtml_(wrap, inactiveSubActivityTable(cached.data || []));
         bindInactiveSubActivityActions();
       } else {
         setContent(inactivePageHtml(cached.data || []));
@@ -37,7 +37,7 @@
       } else if (result.source === 'stale-revalidated') {
         const wrap = document.getElementById('inactive-table-wrap');
         if (wrap) {
-          wrap.innerHTML = inactiveSubActivityTable(result.data || []);
+          setSafeHtml_(wrap, inactiveSubActivityTable(result.data || []));
           bindInactiveSubActivityActions();
         } else {
           setContent(inactivePageHtml(result.data || []));

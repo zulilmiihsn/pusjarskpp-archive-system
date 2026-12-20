@@ -159,7 +159,7 @@
   function openArchiveDocLinkModal(options) {
     let modal = document.getElementById('archive-doc-link-modal');
     if (!modal) {
-      document.body.insertAdjacentHTML('beforeend', archiveDocLinkModalHtml());
+      document.body.append(safeFragment_(archiveDocLinkModalHtml()));
       modal = document.getElementById('archive-doc-link-modal');
     }
     const titleEl = document.getElementById('doc-link-modal-title');
@@ -171,10 +171,10 @@
     const closeBtn = document.getElementById('doc-link-modal-close');
 
     titleEl.textContent = options.title || 'Tambah Dokumen';
-    contextEl.innerHTML = (options.contextParts || []).map(function (p) { return '<span>' + esc(p) + '</span>'; }).join('<span class="mx-4">/</span>');
+    setSafeHtml_(contextEl, (options.contextParts || []).map(function (p) { return '<span>' + esc(p) + '</span>'; }).join('<span class="mx-4">/</span>'));
     urlInput.value = options.currentUrl || '';
 
-    categorySelect.innerHTML = '';
+    categorySelect.textContent = '';
     (options.allCategories || []).forEach(function (cat) {
       const opt = document.createElement('option');
       opt.value = cat.id;

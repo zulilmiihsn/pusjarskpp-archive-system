@@ -87,6 +87,9 @@ function verifyArchitecture(root, assert) {
   for (const file of files) {
     if (file.rel.startsWith('tests/') || file.rel.startsWith('scripts/')) continue;
     const raw = fs.readFileSync(file.abs, 'utf8');
+    if (file.rel.startsWith('Client') && /\son[a-z]+\s*=\s*["']|\.(?:innerHTML|outerHTML)\s*\+?=|\.insertAdjacentHTML\s*\(/i.test(raw)) {
+      hygieneIssues.push(file.rel + ': use delegated events and sanitized rendering');
+    }
     if (/\beval\s*\(/.test(raw)) hygieneIssues.push(`${file.rel}: contains eval()`);
     if (/\.catch\s*\(\s*(?:function\s*\([^)]*\)\s*\{\s*\}|\([^)]*\)\s*=>\s*\{\s*\})\s*\)/.test(raw)) {
       hygieneIssues.push(`${file.rel}: contains empty promise .catch()`);

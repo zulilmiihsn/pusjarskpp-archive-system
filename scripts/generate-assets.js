@@ -37,3 +37,6 @@ console.log('Writing ClientAssets.html (critical) & ClientAssetsHeavy.html (lazy
 fs.writeFileSync(lightOutputPath, lightContent, 'utf8');
 fs.writeFileSync(heavyOutputPath, heavyContent, 'utf8');
 console.log(`Generated: ClientAssets.html=${Math.round(lightContent.length / 1024)}KB, ClientAssetsHeavy.html=${Math.round(heavyContent.length / 1024)}KB`);
+
+const purify = fs.readFileSync(path.join(__dirname, '../node_modules/dompurify/dist/purify.min.js'), 'utf8');
+fs.writeFileSync(path.join(__dirname, '../VendorPurify.html'), '<script>\n' + purify.split('//# sourceMappingURL=')[0] + '\n</script>\n');

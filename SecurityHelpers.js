@@ -5,7 +5,7 @@
  * boleh menggagalkan aksi utama.
  * @param {{displayName?:string,username?:string}|null} actor
  * @param {string} action
- * @param {{year?:*,activityId?:string,subActivityId?:string,folderId?:string,status?:string,message?:string}} [opts]
+ * @param {{year?:*,activityId?:string,subActivityId?:string,folderId?:string,status?:string,count?:number,message?:string}} [opts]
  */
 function auditAction_(actor, action, opts) {
   opts = opts || {};
@@ -39,7 +39,7 @@ function auditAction_(actor, action, opts) {
 /**
  * Ambil user aktif dari sesi pada payload (untuk endpoint tanpa requireAuth_).
  * @param {object} payload
- * @return {object|null}
+ * @return {PortalIdentity|null}
  */
 function auditActor_(payload) {
   try {
@@ -70,8 +70,8 @@ function accessDeniedError_(failedCheck, message) {
  * @return {string}
  */
 function inferAccessCheck_(error) {
-  if (error && error.accessCheck) return error.accessCheck;
-  const message = String(error && error.message ? error.message : error || '').toLowerCase();
+  if (error && typeof error !== 'string' && error.accessCheck) return error.accessCheck;
+  const message = String(error && typeof error !== 'string' && error.message ? error.message : error || '').toLowerCase();
   if (message.indexOf('permission') >= 0 || message.indexOf('access') >= 0) return 'PLATFORM_RESOURCE_ACCESS';
   if (message.indexOf('tidak ditemukan') >= 0) return 'RESOURCE_NOT_FOUND_OR_HIDDEN';
   return 'UNKNOWN_ACCESS_CHECK';
@@ -104,7 +104,7 @@ function logAccessDiagnostic_(error) {
     failedCheck: inferAccessCheck_(error)
   };
   if (accessDiagnosticsEnabled_()) {
-    SystemLogger.warn('ACCESS_DENIED', String(error && error.message ? error.message : error || 'Akses ditolak.'), {
+    SystemLogger.warn('ACCESS_DENIED', String(error && typeof error !== 'string' && error.message ? error.message : error || 'Akses ditolak.'), {
       googleEmail: diagnostic.googleEmail,
       portalUsername: diagnostic.portalUsername || '(tidak tersedia)',
       portalRole: diagnostic.portalRole || '(tidak tersedia)',
@@ -124,7 +124,7 @@ function formatAccessDeniedMessage_(error, diagnostic) {
   const username = diagnostic.portalUsername || '(tidak tersedia)';
   const googleEmail = diagnostic.googleEmail || '(tidak tersedia)';
   const check = diagnostic.failedCheck || 'UNKNOWN_ACCESS_CHECK';
-  const detail = String(error && error.message ? error.message : error || 'Akses ditolak.');
+  const detail = String(error && typeof error !== 'string' && error.message ? error.message : error || 'Akses ditolak.');
   return 'Akses ditolak untuk username portal "' + username + '" (email Google terdeteksi: "' + googleEmail + '"). Pemeriksaan gagal: ' + check + '. ' + detail;
 }
 
@@ -165,7 +165,7 @@ function sanitizeNameForSheetAndDrive_(name, fieldName) {
  * Strip sensitive fields (password hash) from an account row before returning to client.
  * Internal callers (hasActiveAdminAccount_, deleteAccount) use ConfigService.listAccounts
  * directly and never expose the raw row to the client.
- * @param {object} account
+ * @param {Record<string, unknown>} account
  * @return {object}
  */
 function stripAccountSecrets_(account) {

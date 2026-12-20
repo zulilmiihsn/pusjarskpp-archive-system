@@ -70,10 +70,10 @@
       const activity = getActivity(sel.value);
       const curId = state.draft && state.draft.subActivity ? state.draft.subActivity.sub_activity_id : null;
       const subs = activity ? (activity.subActivities || []) : [];
-      subSel.innerHTML = subs.map(s => {
+      setSafeHtml_(subSel, subs.map(s => {
         const selAttr = curId === s.sub_activity_id ? 'selected' : '';
         return '<option value="' + esc(s.sub_activity_id) + '" ' + selAttr + '>' + esc(s.sub_activity_name) + '</option>';
-      }).join('');
+      }).join(''));
     };
 
     sel.addEventListener('change', () => {
@@ -111,11 +111,11 @@
     state.draft.metadata.lokasi_simpan = getCategoryLocation(state.draft);
     updateFileName();
 
-    section.innerHTML = metadataReviewHtml(state.draft, hints);
+    setSafeHtml_(section, metadataReviewHtml(state.draft, hints));
     bindMetadataReview();
 
     if (ctx) {
-      ctx.innerHTML = processTargetContextHtml(state.draft);
+      setSafeHtml_(ctx, processTargetContextHtml(state.draft));
     }
   }
 
@@ -131,6 +131,10 @@
         if (!state.draft) return;
         const f = input.dataset.field;
         state.draft.metadata[f] = input.value;
+        if (event.type === 'input' && input.hasAttribute('data-location-input')) {
+          delete state.draft.metadata['_' + f + '_url'];
+          delete state.draft.metadata['_' + f + '_path'];
+        }
         if (f === 'nomor_item_arsip' && event && event.isTrusted) state.draft.metadata._nomor_item_arsip_mode = 'MANUAL';
         updateFileName();
       };

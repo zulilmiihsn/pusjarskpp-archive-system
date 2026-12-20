@@ -14,7 +14,7 @@
     const btn = document.getElementById('btn-auto-parse');
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = '<span class="modern-spinner" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:4px;"><span class="modern-spinner-ring"></span></span> Menganalisis...';
+      setSafeHtml_(btn, '<span class="modern-spinner" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:4px;"><span class="modern-spinner-ring"></span></span> Menganalisis...');
     }
     _isParsing = true;
 

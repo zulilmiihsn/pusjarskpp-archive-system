@@ -129,8 +129,7 @@ function inspectArchiveFile_(fileId, targetFolderId) {
   if (!info || info.trashed || !ALLOWED_MIME_TYPES.includes(info.mimeType)) {
     throw new Error('Berkas tidak tersedia atau jenisnya tidak didukung.');
   }
-  info.inTarget = (info.parents || []).includes(cleanId_(targetFolderId));
-  return info;
+  return Object.assign(info, { inTarget: (info.parents || []).includes(cleanId_(targetFolderId)) });
 }
 
 function archiveFolderChecksums_(targetFolderId) {

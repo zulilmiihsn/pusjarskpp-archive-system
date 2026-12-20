@@ -106,7 +106,7 @@ function adoptExistingArchives(payload) {
  */
 function previewExistingArchives(payload) {
   payload = payload || {};
-  payload.dryRun = true;
+  Object.assign(payload, { dryRun: true });
   return wrapApi_(() => ArchiveController.adoptExistingArchives(payload));
 }
 

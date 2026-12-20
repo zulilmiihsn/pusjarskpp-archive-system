@@ -189,8 +189,8 @@
       passwordHint.textContent = isEdit ? 'Kosongkan jika tidak diubah' : 'min. 6 karakter';
       passwordHint.style.color = '';
     }
-    if (headIcon) headIcon.innerHTML = accModalHeadIconHtml_(isEdit);
-    submit.innerHTML = accModalSaveBtnHtml_(isEdit ? 'Simpan Perubahan' : 'Simpan Akun');
+    if (headIcon) setSafeHtml_(headIcon, accModalHeadIconHtml_(isEdit));
+    setSafeHtml_(submit, accModalSaveBtnHtml_(isEdit ? 'Simpan Perubahan' : 'Simpan Akun'));
 
     const targetRole = isEdit ? (account.role || 'user') : 'user';
     roleCards.forEach(c => c.classList.toggle('selected', c.dataset.role === targetRole));

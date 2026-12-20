@@ -39,8 +39,8 @@ function appendAuthAudit_(actor, action, status, message) {
  * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
  * @param {string} username
  * @param {string} password
- * @param {object} loginPerf
- * @return {object|null}
+ * @param {LoginMetrics} loginPerf
+ * @return {(PortalIdentity & {rowIndex: number})|null}
  */
 function authenticateAccountRow_(sheet, username, password, loginPerf) {
   const readStartedAt = Date.now();
@@ -93,7 +93,7 @@ function authenticateAccountRow_(sheet, username, password, loginPerf) {
 const AuthService = {
   /**
    * Authenticate user credentials and create a persistent portal session.
-   * @param {object} [payload]
+   * @param {AuthPayload} [payload]
    * @return {{sessionId: string, accountId: string, username: string, role: string, displayName: string, loggedInAt: string}}
    */
   login: function (payload) {
@@ -156,7 +156,7 @@ const AuthService = {
 
   /**
    * Invalidate an active session and record logout audit.
-   * @param {object} [payload]
+   * @param {AuthPayload} [payload]
    * @return {{loggedOut: boolean}}
    */
   logout: function (payload) {
@@ -177,7 +177,7 @@ const AuthService = {
 
   /**
    * Resolve active portal user from _sessionId or return guest identity.
-   * @param {object} [payload]
+   * @param {AuthPayload} [payload]
    * @return {{accountId?: string, username: string, role: string, displayName: string, loggedInAt?: string}}
    */
   getCurrentUser: function (payload) {
@@ -242,7 +242,7 @@ const AuthService = {
 
 /**
  * Validate session and return user object. Throws if session is invalid or expired.
- * @param {object} payload - Must contain _sessionId.
+ * @param {AuthPayload} payload - Must contain _sessionId.
  * @return {{accountId: string, username: string, role: string, displayName: string}}
  */
 function requireAuth_(payload) {
@@ -271,7 +271,7 @@ function requireAuth_(payload) {
 
 /**
  * Validate session and require admin role. Throws if not admin.
- * @param {object} payload - Must contain _sessionId.
+ * @param {AuthPayload} payload - Must contain _sessionId.
  * @return {{accountId: string, username: string, role: string, displayName: string}}
  */
 function requireAdmin_(payload) {
@@ -284,7 +284,7 @@ function requireAdmin_(payload) {
  * Penghapusan arsip melalui portal boleh dilakukan petugas (user) dan admin.
  * Role guest tetap read-only. Permission Viewer di Drive tidak berpengaruh karena
  * mutasi dijalankan web app sebagai akun deployer.
- * @param {object} payload
+ * @param {AuthPayload} payload
  * @return {{accountId: string, username: string, role: string, displayName: string}}
  */
 function requireArchiveDeletionRole_(payload) {

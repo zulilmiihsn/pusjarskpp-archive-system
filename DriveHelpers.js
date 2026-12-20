@@ -174,7 +174,7 @@ function dataUrlToBlob_(dataUrl, name, mimeType) {
   const parts = String(dataUrl).split(',');
   if (parts.length < 2 || !parts[1]) throw new Error('Format file upload tidak valid.');
   const header = parts[0];
-  const contentType = mimeType || (header.match(/data:(.*?);base64/) || [])[1] || MimeType.BINARY;
+  const contentType = mimeType || (header.match(/data:(.*?);base64/) || [])[1] || 'application/octet-stream';
   const bytes = Utilities.base64Decode(parts[1]);
   return Utilities.newBlob(bytes, contentType, name);
 }

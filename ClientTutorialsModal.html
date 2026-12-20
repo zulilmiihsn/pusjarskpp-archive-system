@@ -58,7 +58,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="tutorial-form-url" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Link / URL Video <span class="required-dot" style="color:#ef4444;">*</span></label>
-                <input type="text" id="tutorial-form-url" class="form-control" placeholder="Tempel tautan YouTube atau Google Drive di sini..." required autocomplete="off" oninput="try{updateFormPreview(this.value)}catch(e){/* ignore preview error */}">
+                <input type="text" id="tutorial-form-url" class="form-control" placeholder="Tempel tautan YouTube atau Google Drive di sini..." required autocomplete="off">
                 <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 5px;">
                   Mendukung link YouTube, video Google Drive, atau tautan berkas MP4.
                 </div>
@@ -125,6 +125,7 @@
 
     if (t.embed_type === 'youtube' || (t.embed_url && t.embed_url.includes('youtube'))) {
       const fr = document.createElement('iframe');
+      if (!isPortalFrame_(t.embed_url)) return showToast('Tautan video tidak valid.');
       fr.src = t.embed_url;
       fr.style.cssText = 'width:100%;height:100%;border:0;display:block;';
       fr.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
@@ -132,6 +133,7 @@
       container.appendChild(fr);
     } else if (t.embed_type === 'drive' || (t.embed_url && t.embed_url.includes('drive.google.com'))) {
       const fr = document.createElement('iframe');
+      if (!isPortalFrame_(t.embed_url)) return showToast('Tautan video tidak valid.');
       fr.src = t.embed_url;
       fr.style.cssText = 'width:100%;height:100%;border:0;display:block;';
       fr.setAttribute('allow', 'autoplay');
@@ -139,7 +141,7 @@
       container.appendChild(fr);
     } else {
       const vid = document.createElement('video');
-      vid.src = t.embed_url;
+      vid.src = safeUrl_(t.embed_url);
       vid.controls = true;
       vid.autoplay = true;
       vid.style.cssText = 'width:100%;height:100%;background:#000;display:block;';
@@ -249,6 +251,7 @@
     try {
       if (embedType === 'youtube' || embedType === 'drive') {
         const pf = document.createElement('iframe');
+        if (!isPortalFrame_(embedUrl)) return;
         pf.src = embedUrl;
         pf.style.cssText = 'width:100%;height:100%;border:0;display:block;';
         pf.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
@@ -256,7 +259,7 @@
         previewPlayer.appendChild(pf);
       } else {
         const pv = document.createElement('video');
-        pv.src = embedUrl;
+        pv.src = safeUrl_(embedUrl);
         pv.controls = true;
         pv.style.cssText = 'width:100%;height:100%;background:#000;display:block;object-fit:contain;';
         previewPlayer.appendChild(pv);

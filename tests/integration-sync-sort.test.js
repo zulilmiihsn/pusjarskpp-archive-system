@@ -186,6 +186,7 @@ integrationTest('Urutan tanggal memindahkan baris utuh dan memperbarui posisi be
   const second = ['02', 'Surat berikut', new Date('2026-10-18'), 'https://drive.google.com/file/d/' + b + '/view'];
   const rows = [first, second];
   let sorted = 0;
+  /** @type {unknown[]} */
   let pointers;
   const sheet = {
     getLastColumn: () => 4,
@@ -200,7 +201,7 @@ integrationTest('Urutan tanggal memindahkan baris utuh dan memperbarui posisi be
           assert.deepEqual([start, column, count, width], [DETAIL_DATA_START_ROW, 1, rows.length, 4]);
           assert.deepEqual(order, [{ column: 3, ascending: true }, { column: 1, ascending: true }]);
           sorted++;
-          rows.sort((left, right) => left[2] - right[2]);
+          rows.sort((left, right) => Number(left[2]) - Number(right[2]));
         }
       };
     }

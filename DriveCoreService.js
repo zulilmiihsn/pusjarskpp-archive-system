@@ -164,6 +164,7 @@ const DriveCoreImpl_ = {
 
       if (!yearConfig.inbox_folder_id) return false;
 
+      /** @type {GoogleAppsScript.Drive.File | GoogleAppsScript.Drive.Folder} */
       let parent = file;
       while (parent) {
         const parents = parent.getParents();

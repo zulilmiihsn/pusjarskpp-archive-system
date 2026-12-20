@@ -95,7 +95,7 @@ function resumableUploadInit_(name, mimeType, totalSize, folderId) {
   const response = UrlFetchApp.fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
     {
-      method: 'POST',
+      method: 'post',
       headers: headers,
       payload: JSON.stringify(metadata),
       muteHttpExceptions: true
@@ -126,7 +126,7 @@ function resumableUploadChunk_(sessionToken, chunkBase64, startByte, totalSize) 
   }
 
   const response = UrlFetchApp.fetch(session.sessionUrl, {
-    method: 'PUT',
+    method: 'put',
     headers: { 'Content-Range': 'bytes ' + startByte + '-' + endByte + '/' + totalSize },
     payload: chunkBytes,
     muteHttpExceptions: true

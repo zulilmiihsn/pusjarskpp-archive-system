@@ -127,9 +127,9 @@
       const activity = (data.activities || []).find(a => a.activity_id === newActValue);
       const subs = activity ? (activity.subActivities || []) : [];
       const selectedId = state.preselectedSubActivityId || (subs.length ? subs[0].sub_activity_id : '');
-      subSel.innerHTML = subs.map(s =>
+      setSafeHtml_(subSel, subs.map(s =>
         `<option value="${esc(s.sub_activity_id)}"${s.sub_activity_id === selectedId ? ' selected' : ''}>${esc(s.sub_activity_name)}</option>`
-      ).join('');
+      ).join(''));
       setDocLinkInputsDisabled_(true);
       updateDocContext();
     };
@@ -161,7 +161,7 @@
 
     const originalBtnHtml = submitBtn.innerHTML;
     submitBtn.disabled = true;
-    submitBtn.innerHTML = 'Menyimpan...';
+    submitBtn.textContent = 'Menyimpan...';
     const filledNames = filled.map(item => item.name).join(', ');
     const loadingToast = showProcessToast('Menyimpan ' + filledNames + '...', true);
 
@@ -199,11 +199,11 @@
       filled.forEach(u => { if (u.el) u.el.value = ''; });
       checkDocSubmit();
       loadDefaultsFn(activity, sub);
-      submitBtn.innerHTML = originalBtnHtml;
+      setSafeHtml_(submitBtn, originalBtnHtml);
     } else {
       showToast(successCount + ' berhasil, ' + failCount + ' gagal. Cek log konsol untuk detail.');
       submitBtn.disabled = false;
-      submitBtn.innerHTML = originalBtnHtml;
+      setSafeHtml_(submitBtn, originalBtnHtml);
     }
   }
 </script>

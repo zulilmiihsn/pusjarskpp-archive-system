@@ -235,7 +235,7 @@
     }
     const btn = document.getElementById('btn-submit-convert');
     const origText = btn.innerHTML;
-    btn.innerHTML = '<span class="spinner"></span> Memproses...';
+    setSafeHtml_(btn, '<span class="spinner"></span> Memproses...');
     btn.disabled = true;
 
     try {
@@ -245,7 +245,7 @@
         subActivityId: context.subActivity.sub_activity_id,
         newSubActivityName: newSubName
       });
-      btn.innerHTML = origText;
+      setSafeHtml_(btn, origText);
       btn.disabled = false;
       closeModal_('convert-parent-modal');
       if (res && res.bootstrap) {
@@ -255,7 +255,7 @@
       // Kembali ke halaman sebelumnya
       setView('activity_detail', { activityId: context.activity.activity_id });
     } catch (err) {
-      btn.innerHTML = origText;
+      setSafeHtml_(btn, origText);
       btn.disabled = false;
       showToast('Error: ' + (err && err.message ? err.message : err));
     }

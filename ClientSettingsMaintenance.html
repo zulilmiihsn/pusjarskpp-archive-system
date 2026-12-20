@@ -122,7 +122,7 @@
     if (btnRunCleanup) {
       btnRunCleanup.addEventListener('click', async () => {
         btnRunCleanup.disabled = true;
-        btnRunCleanup.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Membersihkan...';
+        setSafeHtml_(btnRunCleanup, '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Membersihkan...');
         try {
           const res = await api('cleanupTrashedSubActivities');
           showToast(res.message);
@@ -131,7 +131,7 @@
         } catch (e) {
           showToast(errorMessage(e));
           btnRunCleanup.disabled = false;
-          btnRunCleanup.innerHTML = `${iconSvg('trash')} Bersihkan Sekarang`;
+          setSafeHtml_(btnRunCleanup, `${iconSvg('trash')} Bersihkan Sekarang`);
         }
       });
     }
@@ -154,7 +154,7 @@
           showToast(errorMessage(e), true);
         } finally {
           btnCleanupLainLain.disabled = false;
-          btnCleanupLainLain.innerHTML = original;
+          setSafeHtml_(btnCleanupLainLain, original);
         }
       });
     }

@@ -104,7 +104,7 @@
       const isSelected = y === (currentYear + 1);
       html += `<option value="${y}" ${isActive ? 'disabled style="color:var(--muted); opacity:0.6;"' : ''} ${isSelected && !isActive ? 'selected' : ''}>${y} ${isActive ? '(Sudah Aktif)' : ''}</option>`;
     }
-    select.innerHTML = html;
+    setSafeHtml_(select, html);
   }
 
   function bindAddYearModal() {

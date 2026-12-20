@@ -1,0 +1,46 @@
+<script>
+  function toggleLocationLock_(button) {
+    const input = document.getElementById('meta-' + button.dataset.lockField);
+    if (!input || !input.hasAttribute('data-location-input')) return;
+    input.readOnly = !input.readOnly;
+    if (!input.readOnly) input.focus();
+    setSafeHtml_(button, input.readOnly ? SVG_LOCK : SVG_UNLOCK);
+    button.title = input.readOnly ? 'Mode Otomatis. Klik untuk ubah manual.' : 'Mode Manual. Klik untuk mengunci kembali.';
+  }
+
+  document.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-portal-action]');
+    if (!button || button.disabled) return;
+    const data = button.dataset;
+    switch (data.portalAction) {
+      case 'folder': return window._navigateToFolder(data.parentName);
+      case 'sub-lock': return toggleLock_(data.lockField);
+      case 'close-sub': return closeEditSubModal();
+      case 'save-sub': return submitEditSub();
+      case 'refresh-number': return window.refreshNomorItemArsip?.();
+      case 'location-lock': return toggleLocationLock_(button);
+      case 'letter-type': return window.selectJenisNaskah_(data.val);
+      case 'move': return swapSubActivityRows_(button, data.direction);
+      case 'reload-preview': {
+        const frame = document.getElementById('drive-preview-iframe');
+        if (frame && isPortalFrame_(frame.src)) frame.src = frame.src;
+        break;
+      }
+    }
+  });
+
+  document.addEventListener('change', function (event) {
+    if (event.target.id === 'meta-jenis_naskah') window.syncJenisNaskahPills_(event.target.value);
+  });
+
+  document.addEventListener('wheel', function (event) {
+    if (event.target.matches?.('.mapping-sort-input')) event.target.blur();
+  }, { passive: true });
+
+  document.addEventListener('error', function (event) {
+    const img = event.target;
+    if (!img.matches?.('img[data-thumbnail-fallback]')) return;
+    img.style.display = 'none';
+    if (img.nextElementSibling) img.nextElementSibling.style.display = 'flex';
+  }, true);
+</script>

@@ -140,9 +140,9 @@
           el.classList.toggle('active', el.dataset.cat === activeCategory);
           el.querySelector('.category-color-preview').style.background = customColors[el.dataset.cat];
         });
-        grid.innerHTML = palette.map(color =>
+        setSafeHtml_(grid, palette.map(color =>
           `<div class="color-swatch ${customColors[activeCategory] === color ? 'selected' : ''}" style="background:${color}" data-color="${color}"></div>`
-        ).join('');
+        ).join(''));
         grid.querySelectorAll('.color-swatch').forEach(el => {
           el.addEventListener('click', () => {
             customColors[activeCategory] = el.dataset.color;
@@ -220,7 +220,7 @@
         `;
       });
       cssText += '}';
-      styleEl.innerHTML = cssText;
+      styleEl.textContent = cssText;
       document.documentElement.className = 'theme-custom';
       showToast('Tema Custom berhasil diterapkan.');
     });

@@ -62,7 +62,7 @@
   function updateLockUI_(field, isLocked) {
     const btn = document.getElementById('btn-lock-' + (field === 'kurunWaktu' ? 'kurun' : field));
     if (!btn) return;
-    btn.innerHTML = isLocked ? SVG_LOCK : SVG_UNLOCK;
+    setSafeHtml_(btn, isLocked ? SVG_LOCK : SVG_UNLOCK);
     btn.title = isLocked ? 'Mode Formula. Klik untuk ubah manual.' : 'Mode Manual. Klik untuk kunci ke formula.';
 
     if (field === 'kurunWaktu') {

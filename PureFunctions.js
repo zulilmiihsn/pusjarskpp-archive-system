@@ -71,7 +71,7 @@ function pad2_(value) {
 
 /**
  * Format filing cabinet label from activity metadata.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @return {string}
  */
 function formatFilingCabinetLabel_(activity) {
@@ -85,8 +85,8 @@ function formatFilingCabinetLabel_(activity) {
 
 /**
  * Build location hyperlink metadata fields for a sub-activity archive entry.
- * @param {object} activity
- * @param {object} subActivity
+ * @param {ArchiveActivity} activity
+ * @param {ArchiveSubActivity} subActivity
  * @return {object}
  */
 function buildArchiveLocationMetadata_(activity, subActivity) {
@@ -151,7 +151,7 @@ function normalizeHexColor_(value, fallback) {
 /**
  * Run action with exponential backoff retry for transient Google API errors.
  * Retries only on rate-limit, quota, timeout, or server errors.
- * @param {function(): *} action
+ * @param {() => *} action
  * @param {number} [maxRetries]
  * @return {*}
  */
@@ -179,7 +179,7 @@ let activeScriptLock_ = null;
 
 /**
  * Run action inside LockService for concurrency safety.
- * @param {function(): *} action
+ * @param {() => *} action
  * @param {number} [lockTimeoutMs]
  * @return {*}
  */

@@ -50,8 +50,8 @@ function sanitizeError_(message) {
  * @return {string}
  */
 function getErrorCode_(errorOrMessage) {
-  if (errorOrMessage && errorOrMessage.errorCode) return errorOrMessage.errorCode;
-  const raw = errorOrMessage && errorOrMessage.message ? errorOrMessage.message : errorOrMessage;
+  if (errorOrMessage && typeof errorOrMessage !== 'string' && errorOrMessage.errorCode) return errorOrMessage.errorCode;
+  const raw = errorOrMessage && typeof errorOrMessage !== 'string' && errorOrMessage.message ? errorOrMessage.message : errorOrMessage;
   const m = String(raw || '').toLowerCase();
   if (m.indexOf('sesi login') >= 0 || m.indexOf('sesi telah berakhir') >= 0) return 'AUTH_ERROR';
   if (m.indexOf('akses ditolak') >= 0 || m.indexOf('akses tidak ditemukan') >= 0 || m.indexOf('hanya admin') >= 0 || m.indexOf('access denied') >= 0 || m.indexOf('permission') >= 0 || m.indexOf('while accessing') >= 0) return 'ACCESS_DENIED';
@@ -66,7 +66,7 @@ function getErrorCode_(errorOrMessage) {
 /**
  * Wrap a GAS-callable action in {success, data|error, errorCode}.
  * Every public API function uses this for uniform error handling.
- * @param {function(): *} action
+ * @param {() => *} action
  * @return {{success: boolean, data?: *, error?: string, errorCode?: string, requestId?: string}}
  */
 function wrapApi_(action) {

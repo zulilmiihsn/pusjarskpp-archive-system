@@ -145,7 +145,7 @@
     const color = document.getElementById('tpl-cat-form-color')?.value || DEFAULT_TEMPLATE_CATEGORY_COLOR;
     const preview = document.getElementById('tpl-cat-form-preview');
     if (!preview) return;
-    preview.innerHTML = `
+    setSafeHtml_(preview, `
       <div class="template-preview-card" style="${cachedBuildTemplateThemeStyle(color, 'default')}">
         <div class="template-preview-copy">
           <span class="template-preview-badge">${esc(colorLabelByHex_(color))}</span>
@@ -153,7 +153,7 @@
           <span>Pratinjau blok kategori yang akan tampil di halaman Template Item.</span>
         </div>
       </div>
-    `;
+    `);
   }
 
   function bindCategoryFormEvents() {
@@ -224,7 +224,7 @@
   function openFileRenameModal(fileId, currentName) {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
-    backdrop.innerHTML = '<div class="modal-card" style="max-width:440px;">'
+    setSafeHtml_(backdrop, '<div class="modal-card" style="max-width:440px;">'
       + '<div class="modal-header">'
       + '<h3 class="section-title">Ganti Nama Berkas</h3>'
       + '<button class="btn icon-btn" id="tpl-rename-close">x</button>'
@@ -239,7 +239,7 @@
       + '<button class="btn btn-primary" id="tpl-rename-submit">Simpan</button>'
       + '</div>'
       + '</div>'
-      + '</div>';
+      + '</div>');
     backdrop.id = 'tpl-rename-backdrop';
     document.body.appendChild(backdrop);
 

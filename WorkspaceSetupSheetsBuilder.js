@@ -7,8 +7,8 @@
  * @param {GoogleAppsScript.Drive.Folder} persuratan
  * @param {GoogleAppsScript.Drive.Folder} tahunFolder
  * @param {GoogleAppsScript.Drive.Folder} targetFolder
- * @param {object} activity
- * @return {Array<object>}
+ * @param {ArchiveActivity} activity
+ * @return {WorkspaceEntry[]}
  */
 function wsBuildSubActivityEntries_(root, naskahDinas, persuratan, tahunFolder, targetFolder, activity) {
   const rootParts = [naskahDinas.getName(), persuratan.getName(), tahunFolder.getName(), targetFolder.getName()];
@@ -20,8 +20,8 @@ function wsBuildSubActivityEntries_(root, naskahDinas, persuratan, tahunFolder, 
  * @param {string} rootName
  * @param {string[]} rootParts
  * @param {GoogleAppsScript.Drive.Folder} targetFolder
- * @param {object} activity
- * @return {Array<object>}
+ * @param {ArchiveActivity} activity
+ * @return {WorkspaceEntry[]}
  */
 function wsBuildLeafSubActivityEntries_(rootName, rootParts, targetFolder, activity) {
   const entries = [];
@@ -73,9 +73,10 @@ function wsBuildLeafSubActivityEntries_(rootName, rootParts, targetFolder, activ
  * Build lookup map of existing sub-activities in config spreadsheet for a year.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} ss
  * @param {number|string} year
- * @return {Object<string, object>}
+ * @return {Record<string, ArchiveSubActivity>}
  */
 function wsExistingSubActivityMap_(ss, year) {
+  /** @type {Record<string, ArchiveSubActivity>} */
   const map = {};
   if (!ss || !ss.getSheetByName(CONFIG_SHEETS.SUB_ACTIVITIES)) return map;
   readSheetObjects_(ss, CONFIG_SHEETS.SUB_ACTIVITIES)
@@ -90,7 +91,7 @@ function wsExistingSubActivityMap_(ss, year) {
 
 /**
  * Suggest formal archive name for a sub-activity folder based on activity rules.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {string} folderName
  * @return {string}
  */
@@ -113,7 +114,7 @@ function wsSuggestFormalArchiveName_(activity, folderName) {
 
 /**
  * Suggest detail sheet tab name, preferring an existing matching sheet if present.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {string} folderName
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} spreadsheet
  * @return {string}
@@ -126,7 +127,7 @@ function wsSuggestDetailSheetName_(activity, folderName, spreadsheet) {
 
 /**
  * Generate preferred candidate sheet tab name from folder name and activity type.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {string} folderName
  * @return {string}
  */
@@ -216,7 +217,7 @@ function wsNormalizeMappingText_(value) {
 
 /**
  * Return canonical activity ID string from activity object.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @return {string}
  */
 function wsActivityId_(activity) {
@@ -238,7 +239,7 @@ function wsLeadershipGroupKey_(value) {
 
 /**
  * Expand year placeholder in activity default sub-activity names.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {number|string} year
  * @return {string[]}
  */

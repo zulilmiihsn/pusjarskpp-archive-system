@@ -40,6 +40,7 @@ test('Permintaan gagal dapat dicoba lagi dan respons lama tidak menimpa sesi bar
   const tasks = [1, 2].map(() => client.getCachedOrFetch('templates', null, fail));
   await Promise.all(tasks.map((p) => assert.rejects(p, /offline/)));
   assert.equal(attempts, 1);
+  /** @type {(value?: unknown) => void} */
   let finish;
   const pending = new Promise((resolve) => { finish = resolve; });
   const old = client.getCachedOrFetch('templates', null, () => pending);
@@ -70,6 +71,7 @@ test('Cache kedaluwarsa dimuat ulang sekali dan daftar 120 file tetap lengkap', 
 
 test('Startup version sync tidak membuang cache dan markViewCacheStale hanya menandai folder terkait', async () => {
   const client = createCache();
+  /** @type {(value?: unknown) => void} */
   let finishA;
   const pendingA = new Promise((resolve) => { finishA = resolve; });
   const firstA = client.getCachedOrFetch('archive_folder', { folderId: 'A', pageSize: 60 }, () => pendingA);
@@ -99,8 +101,11 @@ test('Startup version sync tidak membuang cache dan markViewCacheStale hanya men
 test('Operasi tulis tetap menunggu antrean server dan hanya mengirim satu permintaan', async () => {
   const client = createCache();
   loadHtmlGroup(client, 'ClientApi');
+  /** @type {(value?: unknown) => void} */
   let finish;
+  /** @type {() => void} */
   let timeout;
+  /** @type {number} */
   let ms;
   let calls = 0;
   client.window.setTimeout = (fn, delay) => { timeout = fn; ms = delay; return 1; };
@@ -137,6 +142,7 @@ test('Riwayat halaman pertama dimuat ulang setelah draf berubah', async () => {
   loadHtmlGroup(client, 'ClientHistory');
   client.document = { getElementById: () => ({ addEventListener() {} }), querySelectorAll: () => [] };
   client.showLoading = client.setContent = client.iconSvg = client.pageCardHtml = () => {};
+  /** @type {{archive_id: string}[]} */
   let displayed;
   client.historyTable = (rows) => { displayed = rows; };
   vm.runInContext('state.bootstrap = {history: [], historyMeta: {page: 1}}; currentHistoryPage = 3;', client);

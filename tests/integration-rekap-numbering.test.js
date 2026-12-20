@@ -107,7 +107,7 @@ integrationTest('rekap lookup - angka Romawi tidak boleh cocok sebagai substring
 });
 
 integrationTest('formulaSep_ - standalone web app memakai locale tanpa Document Properties atau probe sel', () => {
-  formulaSep_._m = {};
+  Object.keys(formulaSepCache_).forEach((key) => { delete formulaSepCache_[key]; });
   const idSpreadsheet = {
     getId: () => 'ss-id-locale',
     getSpreadsheetLocale: () => 'id_ID',
@@ -183,7 +183,7 @@ integrationTest('nomor arsip global - Latsar mulai tepat setelah jumlah Kepemimp
     is_active: 'TRUE'
   }));
 
-  const plan = buildGlobalArchiveNumberPlan_(activities, leadership.concat(latsar));
+  const plan = buildGlobalArchiveNumberPlan_(activities, [...leadership, ...latsar]);
   const byId = {};
   plan.activeAssignments.forEach((assignment) => { byId[assignment.subActivityId] = assignment.globalNumber; });
   assert.strictEqual(byId.i, 8);

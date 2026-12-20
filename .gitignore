@@ -1,5 +1,4 @@
 node_modules/
-package-lock.json
 .clasprc.json
 .clasp.deleted-project.json
 *.local.*

@@ -3,10 +3,10 @@
 /**
  * Extensibility point: resolves a parent grouping folder for a new sub-activity.
  * Currently returns null (sub-activities are created directly under the target folder).
- * @param {Folder} targetFolder - The activity's target folder in Drive.
+ * @param {GoogleAppsScript.Drive.Folder} targetFolder - The activity's target folder in Drive.
  * @param {Object} activity - The activity configuration row.
  * @param {string} subActivityName - The name of the new sub-activity.
- * @returns {Folder|null} Parent folder, or null to use targetFolder directly.
+ * @returns {GoogleAppsScript.Drive.Folder|null} Parent folder, or null to use targetFolder directly.
  */
 function resolveSubActivityParentFolder_(targetFolder, activity, subActivityName) {
   return null;

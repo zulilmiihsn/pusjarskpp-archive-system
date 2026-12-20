@@ -9,7 +9,7 @@ const PDF_PAGECOUNT_FULL_READ_MAX_BYTES = 25 * 1024 * 1024;
 /**
  * Extract document text by converting via Drive to a temporary Google Doc and exporting plain text.
  * Uses Indonesian OCR for PDFs and plain conversion for Word/ODT/RTF. Always deletes temp docs.
- * @param {GoogleAppsScript.Drive.File} file
+ * @param {Pick<GoogleAppsScript.Drive.File, 'getId' | 'getSize'>} file
  * @param {string} mimeType
  * @return {{text: string, method: string}}
  */

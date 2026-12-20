@@ -12,6 +12,7 @@
  * @return {Object<string,boolean>} himpunan ID root (key = folderId)
  */
 function _collectWorkspaceRootIds_(year) {
+  /** @type {Record<string, boolean>} */
   const roots = {};
   const add = function (id) {
     const c = cleanId_(id);

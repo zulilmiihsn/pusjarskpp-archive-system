@@ -143,7 +143,7 @@
   function setContent(html) {
     const contentEl = document.getElementById('content');
     if (contentEl) {
-      contentEl.innerHTML = html;
+      setSafeHtml_(contentEl, html);
       contentEl.scrollTop = 0;
       // Retrigger animasi masuk halaman: lepas kelas, paksa reflow, pasang lagi.
       contentEl.classList.remove('view-anim');
@@ -273,7 +273,7 @@
         const target = opts.emptyTarget || container.parentElement;
         if (target) {
           const temp = document.createElement('div');
-          temp.innerHTML = opts.emptyHtml;
+          setSafeHtml_(temp, opts.emptyHtml);
           emptyEl = temp.firstElementChild || temp;
           emptyEl.dataset.optimisticEmpty = '1';
           target.appendChild(emptyEl);

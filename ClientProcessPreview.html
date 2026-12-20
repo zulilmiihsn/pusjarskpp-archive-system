@@ -1,5 +1,5 @@
 <script>
-  const _localDataCache = {};
+  const _localDataCache = Object.create(null);
 
   function getDropzoneUploadHtml_() {
     return '<svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
@@ -33,7 +33,7 @@
       return '<div class="file-preview-body" style="position:relative;">'
         + '<iframe class="file-preview-iframe" id="drive-preview-iframe" src="' + src + '" allow="autoplay"></iframe>'
         + '<div style="position:absolute; bottom:10px; right:10px; z-index:10; display:flex; gap:8px;">'
-        + '<button type="button" class="btn btn-sm btn-outline" style="background:white; box-shadow:0 2px 5px rgba(0,0,0,0.2);" onclick="const iframe=document.getElementById(\'drive-preview-iframe\'); if(iframe){ iframe.src = iframe.src; }">'
+        + '<button type="button" class="btn btn-sm btn-outline" style="background:white; box-shadow:0 2px 5px rgba(0,0,0,0.2);" data-portal-action="reload-preview">'
         + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'
         + 'Muat Ulang</button>'
         + '</div>'
@@ -148,7 +148,7 @@
 
     const container = document.getElementById('dropzone-content');
     if (container) {
-      container.innerHTML = getFilePreviewHtml_(srcFile);
+      setSafeHtml_(container, getFilePreviewHtml_(srcFile));
       bindPreviewActions_();
 
       // Sembunyikan banner jika user mulai berinteraksi
@@ -184,7 +184,7 @@
     if (dz) dz.classList.remove('has-file');
     if (container) {
       container.className = 'dropzone-content';
-      container.innerHTML = getDropzoneUploadHtml_();
+      setSafeHtml_(container, getDropzoneUploadHtml_());
     }
     if (typeof bindDropzone === 'function') bindDropzone();
     if (typeof saveProcessStateToLocal === 'function') saveProcessStateToLocal();
@@ -210,7 +210,7 @@
   function refreshFilePreview_() {
     const container = document.getElementById('dropzone-content');
     if (container && state.draft && state.draft.sourceFile) {
-      container.innerHTML = state.editMode ? getEditPreviewHtml_(state.draft.sourceFile) : getFilePreviewHtml_(state.draft.sourceFile);
+      setSafeHtml_(container, state.editMode ? getEditPreviewHtml_(state.draft.sourceFile) : getFilePreviewHtml_(state.draft.sourceFile));
       bindPreviewActions_();
     }
   }

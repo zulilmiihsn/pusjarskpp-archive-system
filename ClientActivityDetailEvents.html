@@ -171,7 +171,7 @@
       const closeIcon = document.getElementById('btn-cancel-add-parent-icon');
       const origText = btn.innerHTML;
 
-      btn.innerHTML = '<span class="spinner" style="margin-right: 8px;"></span> Mengatur Drive & Sinkronisasi...';
+      setSafeHtml_(btn, '<span class="spinner" style="margin-right: 8px;"></span> Mengatur Drive & Sinkronisasi...');
       btn.disabled = true;
       if (cancelBtn) cancelBtn.disabled = true;
       if (closeIcon) closeIcon.style.pointerEvents = 'none';
@@ -185,13 +185,13 @@
       .then(async res => {
         if (res && res.bootstrap) state.bootstrap = res.bootstrap;
         invalidateViewCache();
-        btn.innerHTML = '<span class="spinner" style="margin-right: 8px;"></span> Memverifikasi Sinkronisasi...';
+        setSafeHtml_(btn, '<span class="spinner" style="margin-right: 8px;"></span> Memverifikasi Sinkronisasi...');
         showProcessToast('Folder berhasil dibuat di Drive. Menyelaraskan data...', true);
 
         // createParentFolder sudah menyinkronkan folder di server.
         if (!res?.bootstrap) await syncDrive_(activity, false);
 
-        btn.innerHTML = origText;
+        setSafeHtml_(btn, origText);
         btn.disabled = false;
         if (cancelBtn) cancelBtn.disabled = false;
         if (closeIcon) closeIcon.style.pointerEvents = 'auto';
@@ -200,7 +200,7 @@
         window._navigateToFolder(folderName);
       })
       .catch(err => {
-        btn.innerHTML = origText;
+        setSafeHtml_(btn, origText);
         btn.disabled = false;
         if (cancelBtn) cancelBtn.disabled = false;
         if (closeIcon) closeIcon.style.pointerEvents = 'auto';

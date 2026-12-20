@@ -1,0 +1,36 @@
+<script>
+  function isPortalFrame_(url) {
+    return /^https:\/\/(?:drive\.google\.com\/file\/d\/[\w-]+\/preview|www\.youtube(?:-nocookie)?\.com\/embed\/[\w-]+)(?:\?[^#]*)?$/.test(url);
+  }
+
+  // Only restore object URLs created by this tab for a pending upload.
+  DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
+    if (node.localName === 'img' && attr.attrName === 'src' && attr.attrValue.startsWith('blob:') &&
+        node.classList.contains('file-preview-img') && Object.values(_localDataCache).includes(attr.attrValue)) {
+      attr.forceKeepAttr = true;
+    }
+  });
+
+  // Drive preview is the only iframe rendered from an HTML template.
+  DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+    if (node.localName === 'iframe' && !isPortalFrame_(node.getAttribute('src'))) {
+      node.remove();
+    }
+    if (node.localName === 'a' && node.target === '_blank') node.rel = 'noopener noreferrer';
+  });
+
+  function safeFragment_(html) {
+    return DOMPurify.sanitize(String(html ?? ''), {
+      RETURN_DOM_FRAGMENT: true,
+      USE_PROFILES: { html: true, svg: true },
+      ADD_TAGS: ['iframe'],
+      ADD_ATTR: ['allow', 'target'],
+      FORBID_TAGS: ['style', 'template'],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'action']
+    });
+  }
+
+  function setSafeHtml_(element, html) {
+    element.replaceChildren(safeFragment_(html));
+  }
+</script>

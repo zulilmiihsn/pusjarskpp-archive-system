@@ -6,11 +6,11 @@
 const MetadataService = {
   /**
    * Normalize metadata fields and populate defaults and Drive location hyperlinks.
-   * @param {object} metadata
-   * @param {object} activity
-   * @param {object} subActivity
+   * @param {ArchiveMetadata} metadata
+   * @param {ArchiveActivity} activity
+   * @param {ArchiveSubActivity} subActivity
    * @param {string} sourceName
-   * @return {object}
+   * @return {ArchiveMetadata}
    */
   normalize: function (metadata, activity, subActivity, sourceName) {
     const normalized = Object.assign({}, metadata);
@@ -52,7 +52,7 @@ const MetadataService = {
 
 /**
  * Construct canonical Drive filename from normalized metadata and source filename extension.
- * @param {object} metadata
+ * @param {ArchiveMetadata} metadata
  * @param {string} sourceName
  * @return {string}
  */
@@ -125,8 +125,8 @@ function normalizeLegacyTingkat_(value) {
 /**
  * Parse structured metadata from an existing archive filename during physical sync/adoption.
  * @param {string} fileName
- * @param {object} defaultActivity
- * @param {object} defaultSubActivity
+ * @param {ArchiveActivity} defaultActivity
+ * @param {ArchiveSubActivity} defaultSubActivity
  * @return {object}
  */
 function parseExistingFileName_(fileName, defaultActivity, defaultSubActivity) {

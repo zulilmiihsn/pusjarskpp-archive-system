@@ -10,7 +10,7 @@
       <div class="form-field" style="margin:0;">
         <label for="${inputId}">
           <span>${label}</span>
-          <button class="metadata-lock-btn" id="${lockBtnId}" type="button" onclick="toggleLock_('${lockField}')">${SVG_LOCK}</button>
+          <button class="metadata-lock-btn" id="${lockBtnId}" type="button" data-portal-action="sub-lock" data-lock-field="${lockField}">${SVG_LOCK}</button>
         </label>
         <input type="text" id="${inputId}" placeholder="${placeholder}" autocomplete="off">
       </div>
@@ -23,7 +23,7 @@
         <div class="modal-card" style="width: min(520px, 100%);">
           <div class="modal-header">
             <h3 class="section-title">Edit Sub-kegiatan</h3>
-            <button class="btn icon-btn" id="btn-cancel-rename-sub-icon" onclick="closeEditSubModal()" aria-label="Tutup">x</button>
+            <button class="btn icon-btn" id="btn-cancel-rename-sub-icon" data-portal-action="close-sub" aria-label="Tutup">x</button>
           </div>
           <div class="panel-pad">
             <p class="small muted mb-16">Ubah identitas dan metadata sub-kegiatan sebagai satu paket. Perubahan akan disinkronkan ke folder Drive, lembar rincian, dan baris rangkuman.</p>
@@ -54,7 +54,7 @@
                   <div class="form-field" style="margin:0;">
                     <label for="rename-sub-kurun-start">
                       <span>Kurun Waktu Mulai</span>
-                      <button class="metadata-lock-btn" id="btn-lock-kurun" type="button" onclick="toggleLock_('kurunWaktu')">${SVG_LOCK}</button>
+                      <button class="metadata-lock-btn" id="btn-lock-kurun" type="button" data-portal-action="sub-lock" data-lock-field="kurunWaktu">${SVG_LOCK}</button>
                     </label>
                     <input type="date" id="rename-sub-kurun-start" autocomplete="off">
                   </div>
@@ -71,7 +71,7 @@
                 <div class="form-field mt-12">
                   <label for="rename-sub-klasifikasi-akses">
                     <span>Keamanan &amp; Akses Arsip</span>
-                    <button class="metadata-lock-btn" id="btn-lock-akses" type="button" onclick="toggleLock_('akses')">${SVG_LOCK}</button>
+                    <button class="metadata-lock-btn" id="btn-lock-akses" type="button" data-portal-action="sub-lock" data-lock-field="akses">${SVG_LOCK}</button>
                   </label>
                   <select id="rename-sub-klasifikasi-akses">
                     <option value="Terbuka">Terbuka</option>
@@ -89,8 +89,8 @@
               </div>
             </div>
             <div class="button-row mt-24 justify-end">
-              <button class="btn" onclick="closeEditSubModal()">Batal</button>
-              <button class="btn btn-primary" id="btn-submit-rename-sub" onclick="submitEditSub()">Simpan Sub-kegiatan</button>
+              <button class="btn" data-portal-action="close-sub">Batal</button>
+              <button class="btn btn-primary" id="btn-submit-rename-sub" data-portal-action="save-sub">Simpan Sub-kegiatan</button>
             </div>
           </div>
         </div>
@@ -102,7 +102,7 @@
     let modal = document.getElementById('rename-sub-modal');
     if (modal) return modal;
     const host = document.createElement('div');
-    host.innerHTML = editSubModalHtml_().trim();
+    setSafeHtml_(host, editSubModalHtml_().trim());
     modal = host.firstElementChild;
     if (modal && document.body) document.body.appendChild(modal);
     return modal;

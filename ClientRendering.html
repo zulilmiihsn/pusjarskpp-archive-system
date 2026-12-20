@@ -98,7 +98,7 @@
          '</div>'
        ).join('');
     }
-    dropdown.innerHTML = html;
+    setSafeHtml_(dropdown, html);
 
     dropdown.querySelectorAll('.search-dropdown-item').forEach(item => {
       item.addEventListener('click', async () => {

@@ -101,7 +101,7 @@
     if (sub) {
       if (subtitleHtml !== undefined) {
         sub.style.display = subtitleHtml ? '' : 'none';
-        sub.innerHTML = subtitleHtml || '';
+        setSafeHtml_(sub, subtitleHtml || '');
       } else {
         sub.style.display = 'none';
       }

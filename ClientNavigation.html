@@ -26,15 +26,15 @@
     
     if (!state.bootstrap || !state.bootstrap.configured) {
       if (btn) btn.disabled = true;
-      container.innerHTML = '';
+      container.textContent = '';
       return;
     }
     
     if (btn) btn.disabled = false;
     const activities = state.bootstrap.activities || [];
-    container.innerHTML = activities.map(a => `
+    setSafeHtml_(container, activities.map(a => `
       <button class="nav-child-item" data-activity-id="${esc(a.activity_id)}">${esc(a.activity_name)}</button>
-    `).join('');
+    `).join(''));
     container.querySelectorAll('.nav-child-item').forEach(btnChild => {
       btnChild.addEventListener('click', () => {
         setView('activity_detail', { activityId: btnChild.dataset.activityId });

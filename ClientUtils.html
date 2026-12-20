@@ -170,7 +170,7 @@
       if (existing) existing.remove();
       const host = document.createElement('div');
       host.id = 'confirm-modal-root';
-      host.innerHTML = `
+      setSafeHtml_(host, `
         <div class="modal-backdrop" style="z-index:99999;">
           <div class="modal-card" style="max-width:400px;">
             <div class="modal-header">
@@ -186,7 +186,7 @@
             </div>
           </div>
         </div>
-      `;
+      `);
       document.body.appendChild(host);
       const backdrop = host.querySelector('.modal-backdrop');
       const dismiss = (result) => {

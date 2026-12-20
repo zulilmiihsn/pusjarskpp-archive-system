@@ -7,6 +7,7 @@
 
 const PE_NL_ = String.fromCharCode(10);
 
+/** @type {Array<[RegExp, string]>} */
 const PE_OCR_FIXES_ = [
   [/[\u200B-\u200D\uFEFF]/g, ''],
   [/\r\n/g, PE_NL_],

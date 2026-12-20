@@ -11,7 +11,7 @@ integrationTest('Drive menolak pemeriksaan gagal atau tidak lengkap dan memeriks
     assert.throws(() => getUniqueFileName_(folder, 'Uji.pdf'), /belum bisa diperiksa/);
     Drive.Files.list = () => ({ files: [], incompleteSearch: true });
     assert.throws(() => getUniqueFileName_(folder, 'Uji.pdf'), /belum lengkap/);
-    Drive.Files.list = ({ q, pageToken }) => {
+    Drive.Files.list = ({ q = '', pageToken = '' } = {}) => {
       if (q.includes('(2)')) return { files: [] };
       if (pageToken) return { files: [{ id: 'other' }] };
       return { files: [{ id: 'self' }], nextPageToken: 'next' };

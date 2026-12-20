@@ -102,6 +102,7 @@ test('Form berikutnya bisa diisi saat penulisan surat sebelumnya tertunda', asyn
   vm.runInContext("state.view = 'process'; state.draft = { fields: [], metadata: { nomor_surat: '101' } };", client);
   let markWriting;
   const writing = new Promise((resolve) => { markWriting = resolve; });
+  /** @type {(value?: unknown) => void} */
   let finish;
   const pending = new Promise((resolve) => { finish = resolve; });
   const calls = [];

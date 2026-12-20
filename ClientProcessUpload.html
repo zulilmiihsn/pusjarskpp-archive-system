@@ -145,7 +145,7 @@
     const dz = document.getElementById('dropzone');
     if (container) {
       container.className = 'file-preview-wrap';
-      container.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+      setSafeHtml_(container, getFilePreviewHtml_(state.draft.sourceFile));
     }
     if (dz) dz.classList.add('has-file');
 
@@ -180,7 +180,7 @@
 
         const updatedContainer = document.getElementById('dropzone-content');
         if (updatedContainer) {
-          updatedContainer.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+          setSafeHtml_(updatedContainer, getFilePreviewHtml_(state.draft.sourceFile));
           bindPreviewActions_();
         }
 
@@ -189,7 +189,7 @@
             state.draft.sourceFile.isJustUploaded = false;
             const currentContainer = document.getElementById('dropzone-content');
             if (currentContainer && currentContainer.querySelector('#preview-processing-spinner')) {
-              currentContainer.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+              setSafeHtml_(currentContainer, getFilePreviewHtml_(state.draft.sourceFile));
               bindPreviewActions_();
             }
           }

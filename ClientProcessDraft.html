@@ -200,8 +200,8 @@
       ? 'Draf Tersimpan (' + esc(getActivityName(activityFilter)) + ')'
       : 'Semua Draf Tersimpan';
 
-    container.innerHTML = '<div class="process-card-header"><div class="process-card-step" style="background:var(--warn);">i</div><div class="process-card-title">' + title + '</div></div>'
-      + '<div class="inbox-list-scroll">' + listHtml + '</div>';
+    setSafeHtml_(container, '<div class="process-card-header"><div class="process-card-step" style="background:var(--warn);">i</div><div class="process-card-title">' + title + '</div></div>'
+      + '<div class="inbox-list-scroll">' + listHtml + '</div>');
 
     container.querySelectorAll('.resume-draft-from-queue-btn').forEach(btn => {
       btn.addEventListener('click', () => {

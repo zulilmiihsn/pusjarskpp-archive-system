@@ -12,7 +12,7 @@
     let css = '';
     if (assets.gedungUtama) css += '.tall-card-bg { background-image: url(\'' + assets.gedungUtama + '\') !important; }';
     if (assets.ornamen) css += '.panel-ornamen-bg { background-image: url(\'' + assets.ornamen + '\') !important; }';
-    style.innerHTML = css;
+    style.textContent = css;
     document.head.appendChild(style);
   }
 
@@ -67,7 +67,7 @@
         `;
       });
       cssText += '}';
-      styleEl.innerHTML = cssText;
+      styleEl.textContent = cssText;
       document.head.appendChild(styleEl);
     }
 

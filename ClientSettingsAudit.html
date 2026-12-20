@@ -59,7 +59,7 @@
     if (cached && cached.data) {
       const wrap = isSilentUpdate ? document.getElementById('audit-table-wrap') : null;
       if (wrap) {
-        wrap.innerHTML = auditTable(cached.data || []);
+        setSafeHtml_(wrap, auditTable(cached.data || []));
       } else {
         setContent(auditPageHtml(cached.data || []));
         bindAuditRefreshButton_();
@@ -78,7 +78,7 @@
       } else if (result.source === 'stale-revalidated') {
         const wrap = document.getElementById('audit-table-wrap');
         if (wrap) {
-          wrap.innerHTML = auditTable(result.data || []);
+          setSafeHtml_(wrap, auditTable(result.data || []));
         } else {
           setContent(auditPageHtml(result.data || []));
           bindAuditRefreshButton_();

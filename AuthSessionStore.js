@@ -25,7 +25,7 @@ function setRequestPortalUser_(user) {
 
 /**
  * Return current portal user bound to request context.
- * @return {object|null}
+ * @return {Partial<PortalIdentity>|null}
  */
 function getRequestPortalUser_() {
   return _requestPortalUser_;
@@ -108,7 +108,7 @@ function createUserSession_(account) {
 /**
  * Persist session payload to ScriptProperties and ScriptCache.
  * @param {string} sessionId
- * @param {object} session
+ * @param {PortalSession} session
  */
 function saveSession_(sessionId, session) {
   const key = 'sess_' + sessionId;
@@ -124,7 +124,7 @@ function saveSession_(sessionId, session) {
 /**
  * Load session from ScriptCache first, falling back to ScriptProperties.
  * @param {string} sessionId
- * @return {object|null}
+ * @return {PortalSession|null}
  */
 function loadSession_(sessionId) {
   if (!sessionId) return null;
@@ -174,7 +174,7 @@ function deleteSession_(sessionId) {
  * Sliding session: perpanjang masa berlaku selama user masih aktif. Hanya menulis
  * ulang ketika sudah melewati separuh TTL agar tidak boros tulis Script Properties.
  * @param {string} sessionId
- * @param {object} session
+ * @param {PortalSession} session
  */
 function slideSession_(sessionId, session) {
   try {

@@ -148,8 +148,8 @@ function extractKlasifikasiAkses_(text) {
  * Extract item description (uraian) from text, falling back to cleaned source filename.
  * @param {string} text
  * @param {string} sourceName
- * @param {object} activity
- * @param {object} subActivity
+ * @param {ArchiveActivity} activity
+ * @param {ArchiveSubActivity} subActivity
  * @return {string}
  */
 function extractUraian_(text, sourceName, activity, subActivity) {

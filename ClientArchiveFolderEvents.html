@@ -186,11 +186,11 @@
       window.currentArchiveResultFiles = result.files || [];
       const availableCats = getUnfilledDocCategories_(window.currentArchiveResultFiles);
       if (!availableCats || availableCats.length === 0) {
-        dropdownMenu.innerHTML = '<div class="sub-dropdown-item small muted" style="pointer-events:none;">Semua dokumen sudah ditambahkan</div>';
+        setSafeHtml_(dropdownMenu, '<div class="sub-dropdown-item small muted" style="pointer-events:none;">Semua dokumen sudah ditambahkan</div>');
       } else {
-        dropdownMenu.innerHTML = availableCats.map(function (cat) {
+        setSafeHtml_(dropdownMenu, availableCats.map(function (cat) {
           return '<button class="sub-dropdown-item" data-doc-category="' + esc(cat.id) + '" data-doc-category-name="' + esc(cat.name) + '">' + esc(cat.name) + '</button>';
-        }).join('');
+        }).join(''));
       }
     }
 

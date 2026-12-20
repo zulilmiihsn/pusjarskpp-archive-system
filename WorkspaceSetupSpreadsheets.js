@@ -16,7 +16,7 @@ function wsGetOrCreateConfigSpreadsheet_(folder) {
 /**
  * Ensure an archive spreadsheet exists for the given laci folder and year.
  * @param {GoogleAppsScript.Drive.Folder} laciFolder
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {number|string} year
  * @param {Array<object>} report
  * @return {GoogleAppsScript.Spreadsheet.Spreadsheet}
@@ -110,10 +110,10 @@ function installTriggersForExistingSpreadsheets() {
 /**
  * Resolve default and per-group spreadsheets for an activity during workspace setup.
  * @param {GoogleAppsScript.Drive.Folder} laciFolder
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {number|string} year
  * @param {Array<object>} report
- * @return {{defaultSpreadsheet: GoogleAppsScript.Spreadsheet.Spreadsheet, byGroup: object}}
+ * @return {WorkspaceSpreadsheetContext}
  */
 function wsResolveActivitySpreadsheetContext_(laciFolder, activity, year, report) {
   const context = {
@@ -141,8 +141,8 @@ function wsResolveActivitySpreadsheetContext_(laciFolder, activity, year, report
 
 /**
  * Pick the matching spreadsheet from an activity context for a sub-activity name.
- * @param {object} context
- * @param {object} activity
+ * @param {WorkspaceSpreadsheetContext} context
+ * @param {ArchiveActivity} activity
  * @param {string} subActivityName
  * @return {GoogleAppsScript.Spreadsheet.Spreadsheet|null}
  */
@@ -157,7 +157,7 @@ function wsPickSpreadsheetForSubActivity_(context, activity, subActivityName) {
 
 /**
  * Resolve the target spreadsheet for a single sub-activity on demand.
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  * @param {string} subActivityName
  * @param {number|string} year
  * @param {Array<object>} report
@@ -204,7 +204,7 @@ function wsTryConvertOfficeSpreadsheet_(file, targetName, folder) {
 /**
  * Format newly created archive workbook and hide built-in template tabs.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} ss
- * @param {object} activity
+ * @param {ArchiveActivity} activity
  */
 function wsPrepareArchiveWorkbook_(ss, activity) {
   const first = ss.getSheets()[0];

@@ -26,8 +26,7 @@
 
     const host = document.createElement('div');
     host.id = 'datepicker-modal-root';
-    host.innerHTML =
-      '<div class="modal-backdrop" style="z-index:99999;">' +
+    setSafeHtml_(host, '<div class="modal-backdrop" style="z-index:99999;">' +
         '<div class="modal-card datepicker-card" style="max-width:340px;">' +
           '<div class="modal-header">' +
             '<h3 class="section-title">Pilih Tanggal</h3>' +
@@ -46,7 +45,7 @@
             '</div>' +
           '</div>' +
         '</div>' +
-      '</div>';
+      '</div>');
     document.body.appendChild(host);
 
     const backdrop = host.querySelector('.modal-backdrop');
@@ -71,7 +70,7 @@
         else if (cellIso === todayIso) c += ' dp-today';
         html += '<button type="button" class="' + c + '" data-iso="' + cellIso + '">' + d + '</button>';
       }
-      gridEl.innerHTML = html;
+      setSafeHtml_(gridEl, html);
     }
 
     gridEl.addEventListener('click', function (e) {
