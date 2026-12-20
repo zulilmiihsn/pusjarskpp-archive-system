@@ -120,58 +120,121 @@ function sortDetailArchiveRows_(sheet, activity, subActivity, skipIfOrdered = fa
   if (!columns.tanggal || !columns.lokasi_simpan || !columns.nomor_item_arsip || !columns.uraian_informasi_item) {
     return { sortedRows: 0, warning: 'Tab dilewati karena header rincian belum lengkap.' };
   }
+  const timeZone = sheet.getParent().getSpreadsheetTimeZone();
   const dates = sheet.getRange(start, columns.tanggal, count, 1).getValues();
-  if (skipIfOrdered && detailDatesAlreadyOrdered_(dates)) return { sortedRows: 0 };
-
+  if (skipIfOrdered && detailDatesAlreadyOrdered_(dates, timeZone)) return { sortedRows: 0 };
   const ids = readDetailFileIds_(sheet, columns.lokasi_simpan, count);
-  const linkedIds = ids.filter(Boolean);
-  if (linkedIds.length !== new Set(linkedIds).size) {
-    return { sortedRows: 0, warning: 'Tab dilewati karena ada tautan berkas ganda.' };
-  }
-  const descriptions = sheet.getRange(start, columns.uraian_informasi_item, count, 1).getDisplayValues();
-  const occupied = ids.map((id, i) => Boolean(id || descriptions[i][0] || dates[i][0]));
+  const rowValues = sheet.getRange(start, 1, count, lastCol).getDisplayValues();
+  const occupied = rowValues.map(row => row.some(value => String(value || '').trim() !== ''));
   const filled = occupied.lastIndexOf(true) + 1;
   if (filled < 2) return { sortedRows: 0 };
-  // Baris lama tanpa tautan memiliki referensi nomor baris. Jangan geser baris tersebut.
-  for (let i = 0; i < filled; i++) {
-    const date = dates[i][0];
-    if (!ids[i] || (date !== '' && !(date instanceof Date) && !(typeof date === 'number' && date > 0))) {
-      return { sortedRows: 0, warning: 'Tab dilewati. Ada baris lama tanpa tautan berkas atau tanggal masih berupa teks.' };
+  const sortKeyColumn = lastCol + 1;
+  const originalRowColumn = lastCol + 2;
+  const maxColumns = sheet.getMaxColumns();
+  const insertedColumns = Math.max(0, originalRowColumn - maxColumns);
+  if (insertedColumns) sheet.insertColumnsAfter(maxColumns, insertedColumns);
+  const helperRange = sheet.getRange(start, sortKeyColumn, filled, 2);
+  const rowByFile = new Map();
+  const rowByOriginalRow = new Map();
+  let sortCompleted = false;
+  const unreadableDates = dates.slice(0, filled).filter(([value]) =>
+    value !== '' && detailDateSortKey_(value, timeZone) === null
+  ).length;
+  try {
+    helperRange.setValues(dates.slice(0, filled).map(([value], index) => [
+      detailDateSortKey_(value, timeZone) ?? Number.MAX_SAFE_INTEGER,
+      start + index
+    ]));
+    // Sort complete rows by normalized date. Legacy text dates and rows without
+    // Drive links stay movable, with their old row numbers recorded for the log.
+    sheet.getRange(start, 1, filled, originalRowColumn).sort([
+      { column: sortKeyColumn, ascending: true },
+      { column: columns.nomor_item_arsip, ascending: true },
+      { column: originalRowColumn, ascending: true }
+    ]);
+    sortCompleted = true;
+    SpreadsheetApp.flush();
+    const sortedIds = readDetailFileIds_(sheet, columns.lokasi_simpan, filled);
+    const sortedOriginalRows = sheet.getRange(start, originalRowColumn, filled, 1).getValues();
+    const fileCounts = new Map();
+    sortedIds.forEach(id => { if (id) fileCounts.set(id, (fileCounts.get(id) || 0) + 1); });
+    sortedIds.forEach((id, index) => {
+      if (id && fileCounts.get(id) === 1) rowByFile.set(id, start + index);
+      const originalRow = Number(sortedOriginalRows[index][0]);
+      if (originalRow) rowByOriginalRow.set(originalRow, start + index);
+    });
+    ConfigRepository.updateArchiveLogRowPointers(
+      sheet.getParent().getId(), activity.activity_id, subActivity.sub_activity_id, rowByFile, rowByOriginalRow
+    );
+  } catch (error) {
+    console.warn('Pengurutan rincian atau pembaruan posisi riwayat gagal: ' + error.message);
+    return sortCompleted
+      ? { sortedRows: filled, rowByFile, warning: 'Rincian sudah terurut. Posisi baris di riwayat belum tersinkron. Coba tindakan pengurutan lagi untuk memperbarui riwayat.' }
+      : { sortedRows: 0, rowByFile, warning: 'Pengurutan tanggal belum berhasil. Periksa spreadsheet sebelum mencoba lagi.' };
+  } finally {
+    try {
+      helperRange.clearContent();
+    } catch (cleanupError) {
+      console.warn('Kolom bantu pengurutan belum dibersihkan: ' + cleanupError.message);
+    }
+    if (insertedColumns) {
+      try {
+        sheet.deleteColumns(originalRowColumn - insertedColumns + 1, insertedColumns);
+      } catch (cleanupError) {
+        console.warn('Kolom tambahan pengurutan belum dihapus: ' + cleanupError.message);
+      }
     }
   }
-  // Native sort memindahkan seluruh baris bersama rumus dan tautannya.
-  sheet.getRange(start, 1, filled, lastCol).sort([
-    { column: columns.tanggal, ascending: true },
-    { column: columns.nomor_item_arsip, ascending: true }
-  ]);
-  SpreadsheetApp.flush();
-  const sortedIds = readDetailFileIds_(sheet, columns.lokasi_simpan, filled);
-  const rowByFile = new Map(sortedIds.flatMap((id, i) => id ? [[id, start + i]] : []));
-  try {
-    ConfigRepository.updateArchiveLogRowPointers(sheet.getParent().getId(), activity.activity_id, subActivity.sub_activity_id, rowByFile);
-  } catch (error) {
-    console.warn('Rincian terurut tetapi posisi riwayat gagal diperbarui: ' + error.message);
-    return { sortedRows: filled, rowByFile, warning: 'Rincian sudah terurut. Posisi baris di riwayat belum tersinkron. Coba tindakan pengurutan lagi untuk memperbarui riwayat.' };
-  }
-  return { sortedRows: filled, rowByFile };
+  return {
+    sortedRows: filled,
+    rowByFile,
+    warning: unreadableDates ? unreadableDates + ' tanggal legacy tidak dikenali dan diletakkan di bawah.' : ''
+  };
 }
 
-function detailDatesAlreadyOrdered_(dates) {
-  let last = dates.length - 1;
-  // Baris tanpa tanggal di akhir sudah berada setelah seluruh surat bertanggal.
-  while (last >= 0 && dates[last][0] === '') last--;
-  if (last < 0) return true;
+function detailDateSortKey_(value, timeZone) {
+  if (value === '' || value === null || value === undefined) return null;
+  if (typeof value === 'number') return value > 0 ? Math.floor(value) : null;
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    const text = Utilities.formatDate(value, timeZone, 'yyyy-MM-dd');
+    return detailIsoDateSortKey_(text);
+  }
+  const text = String(value).trim();
+  const iso = detailIsoDateSortKey_(text);
+  if (iso !== null) return iso;
+  const numeric = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (numeric) return detailCalendarDateSortKey_(Number(numeric[3]), Number(numeric[2]), Number(numeric[1]));
+  const month = text.match(/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/i);
+  const months = {
+    januari: 1, jan: 1, january: 1, februari: 2, feb: 2, february: 2, maret: 3, mar: 3, march: 3,
+    april: 4, apr: 4, mei: 5, may: 5, juni: 6, jun: 6, june: 6, juli: 7, jul: 7, july: 7,
+    agustus: 8, agu: 8, agt: 8, aug: 8, august: 8, september: 9, sep: 9, oktober: 10, okt: 10,
+    oct: 10, october: 10, november: 11, nov: 11, desember: 12, des: 12, dec: 12, december: 12
+  };
+  if (month) return detailCalendarDateSortKey_(Number(month[3]), months[month[2].toLowerCase()], Number(month[1]));
+  const english = text.match(/^([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i);
+  return english
+    ? detailCalendarDateSortKey_(Number(english[3]), months[english[1].toLowerCase()], Number(english[2]))
+    : null;
+}
 
-  // Tanggal dari Sheets dapat berupa Date atau angka serial. Serahkan perbandingan
-  // tipe campuran ke Sheets, agar jalur cepat tidak salah menilai urutannya.
-  const dateObjects = dates[0][0] instanceof Date;
+function detailIsoDateSortKey_(text) {
+  const match = String(text || '').match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  return match ? detailCalendarDateSortKey_(Number(match[1]), Number(match[2]), Number(match[3])) : null;
+}
+
+function detailCalendarDateSortKey_(year, month, day) {
+  if (!month || year < 1901 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.getTime() / 86400000 + 25569;
+}
+
+function detailDatesAlreadyOrdered_(dates, timeZone) {
   let previous = -Infinity;
-  for (let i = 0; i <= last; i++) {
-    const value = dates[i][0];
-    let order;
-    if (dateObjects && value instanceof Date) order = value.getTime();
-    if (!dateObjects && typeof value === 'number' && value > 0) order = value;
-    if (!Number.isFinite(order) || order < previous) return false;
+  for (let i = 0; i < dates.length; i++) {
+    const order = detailDateSortKey_(dates[i][0], timeZone) ?? Number.MAX_SAFE_INTEGER;
+    if (order < previous) return false;
     previous = order;
   }
   return true;

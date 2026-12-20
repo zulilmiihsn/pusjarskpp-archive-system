@@ -178,30 +178,43 @@ integrationTest('Pengurutan terpisah hanya untuk admin dan memakai tab dari peme
   }
 });
 
-integrationTest('Urutan tanggal memindahkan baris utuh dan memperbarui posisi berdasarkan ID Drive', () => {
+integrationTest('Urutan tanggal ikut memindahkan baris legacy dan memperbarui posisi riwayat', () => {
   const stubs = createStubber();
   const a = 'a'.repeat(27);
-  const b = 'b'.repeat(27);
   const first = ['01', 'Surat awal', new Date('2026-12-18'), 'https://drive.google.com/file/d/' + a + '/view'];
-  const second = ['02', 'Surat berikut', new Date('2026-10-18'), 'https://drive.google.com/file/d/' + b + '/view'];
+  const second = ['02', 'Surat legacy', '18 Oktober 2026', ''];
   const rows = [first, second];
   let sorted = 0;
-  /** @type {unknown[]} */
-  let pointers;
+  let pointers, legacyRows;
   const sheet = {
     getLastColumn: () => 4,
-    getParent: () => ({ getId: () => 'book' }),
+    getMaxColumns: () => 26,
+    getParent: () => ({ getId: () => 'book', getSpreadsheetTimeZone: () => 'Asia/Jakarta' }),
     getRange(start, column, count, width) {
+      const indexes = Array.from({ length: count }, (_, index) => start - DETAIL_DATA_START_ROW + index);
       return {
-        getDisplayValues: () => rows.slice(0, count).map((row) => [String(row[column - 1])]),
-        getValues: () => rows.slice(0, count).map((row) => [row[column - 1]]),
-        getRichTextValues: () => rows.slice(0, count).map((row) => [{ getLinkUrl: () => row[column - 1] }]),
-        getFormulas: () => rows.slice(0, count).map(() => ['']),
+        getDisplayValues: () => indexes.map(index => Array.from({ length: width }, (_, offset) => String(rows[index][column - 1 + offset] ?? ''))),
+        getValues: () => indexes.map(index => Array.from({ length: width }, (_, offset) => rows[index][column - 1 + offset] ?? '')),
+        getRichTextValues: () => indexes.map(index => Array.from({ length: width }, (_, offset) => ({
+          getLinkUrl: () => rows[index][column - 1 + offset] || ''
+        }))),
+        getFormulas: () => indexes.map(() => Array(width).fill('')),
+        setValues: values => values.forEach((valueRow, rowIndex) => valueRow.forEach((value, columnIndex) => {
+          rows[indexes[rowIndex]][column - 1 + columnIndex] = value;
+        })),
+        clearContent: () => indexes.forEach(index => {
+          for (let columnIndex = 0; columnIndex < width; columnIndex++) rows[index][column - 1 + columnIndex] = '';
+        }),
         sort(order) {
-          assert.deepEqual([start, column, count, width], [DETAIL_DATA_START_ROW, 1, rows.length, 4]);
-          assert.deepEqual(order, [{ column: 3, ascending: true }, { column: 1, ascending: true }]);
+          assert.deepEqual([start, column, count, width], [DETAIL_DATA_START_ROW, 1, rows.length, 6]);
+          assert.deepEqual(order, [
+            { column: 5, ascending: true },
+            { column: 1, ascending: true },
+            { column: 6, ascending: true }
+          ]);
           sorted++;
-          rows.sort((left, right) => Number(left[2]) - Number(right[2]));
+          rows.sort((left, right) => Number(left[4]) - Number(right[4]) ||
+            String(left[0]).localeCompare(String(right[0])) || Number(left[5]) - Number(right[5]));
         }
       };
     }
@@ -210,16 +223,20 @@ integrationTest('Urutan tanggal memindahkan baris utuh dan memperbarui posisi be
     stubs.stub(global, 'findNoteRow_', () => DETAIL_DATA_START_ROW + rows.length);
     stubs.stub(global, 'getDetailColumnMap_', () => ({ nomor_item_arsip: 1, uraian_informasi_item: 2, tanggal: 3, lokasi_simpan: 4 }));
     stubs.stub(SpreadsheetApp, 'flush', () => {});
-    stubs.stub(ConfigRepository, 'updateArchiveLogRowPointers', (book, activity, sub, map) => {
+    stubs.stub(ConfigRepository, 'updateArchiveLogRowPointers', (book, activity, sub, map, originalRows) => {
       pointers = [book, activity, sub, [...map]];
+      legacyRows = [...originalRows];
     });
     const activity = { activity_id: 'A' };
     const subActivity = { sub_activity_id: 'S' };
     const thirdId = 'c'.repeat(27);
-    const third = ['03', 'Surat di antara', new Date('2026-11-18'), 'https://drive.google.com/file/d/' + thirdId + '/view'];
+    const third = ['03', 'Surat di antara', '18 November 2026', 'https://drive.google.com/file/d/' + thirdId + '/view'];
     assert.equal(sortDetailArchiveRows_(sheet, activity, subActivity).sortedRows, 2);
     assert.deepEqual(rows, [second, first]);
-    assert.deepEqual(pointers, ['book', 'A', 'S', [[b, DETAIL_DATA_START_ROW], [a, DETAIL_DATA_START_ROW + 1]]]);
+    assert.deepEqual(pointers, ['book', 'A', 'S', [[a, DETAIL_DATA_START_ROW + 1]]]);
+    let legacyPointerMap = new Map(legacyRows);
+    assert.equal(legacyPointerMap.get(DETAIL_DATA_START_ROW), DETAIL_DATA_START_ROW + 1);
+    assert.equal(legacyPointerMap.get(DETAIL_DATA_START_ROW + 1), DETAIL_DATA_START_ROW);
     assert.equal(locateDetailRowByUrl_(sheet, a), DETAIL_DATA_START_ROW + 1);
     assert.deepEqual(sortDetailArchiveRows_(sheet, activity, subActivity, true), { sortedRows: 0 });
     assert.equal(sorted, 1);
@@ -241,12 +258,14 @@ integrationTest('Urutan tanggal memindahkan baris utuh dan memperbarui posisi be
     );
     assert.equal(order.rowNumber, DETAIL_DATA_START_ROW + 1);
     assert.deepEqual(rows, [second, third, first]);
+    assert.ok(pointers);
     assert.deepEqual(pointers[3], [
-      [b, DETAIL_DATA_START_ROW], [thirdId, DETAIL_DATA_START_ROW + 1], [a, DETAIL_DATA_START_ROW + 2]
+      [thirdId, DETAIL_DATA_START_ROW + 1], [a, DETAIL_DATA_START_ROW + 2]
     ]);
-    assert.equal(sorted, 2);
-    second[3] = '';
-    assert.match(sortDetailArchiveRows_(sheet, activity, subActivity).warning, /baris lama/);
+    legacyPointerMap = new Map(legacyRows);
+    assert.equal(legacyPointerMap.get(DETAIL_DATA_START_ROW), DETAIL_DATA_START_ROW);
+    assert.equal(legacyPointerMap.get(DETAIL_DATA_START_ROW + 1), DETAIL_DATA_START_ROW + 2);
+    assert.equal(legacyPointerMap.get(DETAIL_DATA_START_ROW + 2), DETAIL_DATA_START_ROW + 1);
     assert.equal(sorted, 2);
   } finally {
     stubs.restore();

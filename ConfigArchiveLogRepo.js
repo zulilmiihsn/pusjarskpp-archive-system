@@ -149,9 +149,9 @@ const ConfigArchiveLogRepo_ = {
     });
   },
 
-  updateArchiveLogRowPointers: function (spreadsheetId, activityId, subActivityId, rowByFile) {
+  updateArchiveLogRowPointers: function (spreadsheetId, activityId, subActivityId, rowByFile, rowByOriginalRow) {
     const sheet = this.getConfigSpreadsheet().getSheetByName(CONFIG_SHEETS.ARCHIVE_LOG);
-    if (!sheet || sheet.getLastRow() < 2 || !rowByFile.size) return;
+    if (!sheet || sheet.getLastRow() < 2 || (!rowByFile.size && !(rowByOriginalRow && rowByOriginalRow.size))) return;
     const headers = getHeaders_(sheet);
     const columns = ['spreadsheet_file_id', 'activity_id', 'sub_activity_id', 'final_file_id', 'spreadsheet_row_number']
       .map(name => headers.indexOf(name));
@@ -161,8 +161,11 @@ const ConfigArchiveLogRepo_ = {
     const data = sheet.getRange(2, 1, count, Math.max(...columns) + 1).getDisplayValues();
     let changed = false;
     const next = data.map(row => {
-      const position = cleanId_(row[bookCol]) === spreadsheetId && row[actCol] === activityId && row[subCol] === subActivityId
-        ? rowByFile.get(cleanId_(row[fileCol])) : null;
+      let position = null;
+      if (cleanId_(row[bookCol]) === spreadsheetId && row[actCol] === activityId && row[subCol] === subActivityId) {
+        position = rowByFile.get(cleanId_(row[fileCol]));
+        if (!position && rowByOriginalRow) position = rowByOriginalRow.get(Number(row[rowCol]));
+      }
       if (!position || position === Number(row[rowCol])) return [row[rowCol]];
       changed = true;
       return [position];
