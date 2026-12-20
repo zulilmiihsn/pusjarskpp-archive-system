@@ -1,0 +1,119 @@
+<script>
+  const SUBMAPPING_SAVE_BTN_HTML_ = '<span>Simpan Semua Perubahan</span> <kbd style="font-family: inherit; font-size: 10.5px; font-weight: 800; background: rgba(255,255,255,0.22); color: #FFFFFF; border-radius: 4px; padding: 2px 6px; border: 1px solid rgba(255,255,255,0.3); letter-spacing: 0.05em; display: inline-block;">Ctrl + S</kbd>';
+
+  function ensureSubmappingFloatingBar_() {
+    let floatingBar = document.getElementById('submapping-floating-bar');
+    if (!floatingBar) {
+      floatingBar = document.createElement('div');
+      floatingBar.id = 'submapping-floating-bar';
+      floatingBar.style.cssText = 'position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px); opacity: 0; pointer-events: none; transition: all 250ms cubic-bezier(0.16, 1, 0.3, 1); z-index: 999; background: #0F172A; color: #FFFFFF; padding: 12px 20px; border-radius: 14px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35); display: flex; align-items: center; gap: 20px; border: 1px solid rgba(255,255,255,0.1);';
+      floatingBar.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="width: 8px; height: 8px; border-radius: 50%; background: #3B82F6; display: inline-block;"></span>
+          <span id="submapping-dirty-count" style="font-size: 13.5px; font-weight: 600;">0 perubahan belum disimpan</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button id="submapping-cancel-btn" type="button" class="btn" style="background: rgba(255,255,255,0.12); color: #FFFFFF; border: 0; padding: 7px 16px; font-size: 13px; font-weight: 600; border-radius: 8px; height: 36px; cursor: pointer;">Batal</button>
+          <button id="submapping-save-btn" type="button" class="btn btn-primary" style="padding: 7px 18px; font-size: 13px; font-weight: 700; border-radius: 8px; height: 36px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3); cursor: pointer; display: inline-flex; align-items: center; gap: 8px;" title="Atau tekan Ctrl + S untuk menyimpan">
+            ${SUBMAPPING_SAVE_BTN_HTML_}
+          </button>
+        </div>
+      `;
+      document.body.appendChild(floatingBar);
+    } else {
+      floatingBar.style.transform = 'translateX(-50%) translateY(100px)';
+      floatingBar.style.opacity = '0';
+      floatingBar.style.pointerEvents = 'none';
+    }
+    return floatingBar;
+  }
+
+  function isSubmappingRowDirty_(row) {
+    let dirty = false;
+    row.querySelectorAll('.mapping-input').forEach(input => {
+      if (input.value.trim() !== (input.dataset.initialVal || '').trim()) {
+        dirty = true;
+      }
+    });
+    return dirty;
+  }
+
+  function collectSubmappingRowDraft_(row) {
+    const getValue = field => {
+      const input = row.querySelector(`[data-field="${field}"]`);
+      return input ? input.value.trim() : '';
+    };
+    return {
+      year: Number(row.dataset.year || 2026),
+      activityId: row.dataset.activityId,
+      subActivityId: row.dataset.subId,
+      folderId: row.dataset.folderId,
+      folderPath: row.dataset.folderPath,
+      subActivityName: row.dataset.subName,
+      formalArchiveName: getValue('formalArchiveName'),
+      targetSheetName: getValue('targetSheetName'),
+      noFolder: getValue('noFolder'),
+      rekapRowNumber: getValue('rekapRowNumber'),
+      sortOrder: getValue('sortOrder'),
+      defaultKodeKlasifikasi: getValue('defaultKodeKlasifikasi'),
+      parentFolderId: row.dataset.parentFolderId,
+      parentFolderName: row.dataset.parentFolderName,
+      parentFolderPath: row.dataset.parentFolderPath,
+      spreadsheetFileId: row.dataset.spreadsheetFileId
+    };
+  }
+
+  function saveSubmappingDraftsToState_() {
+    state.submappingDrafts = state.submappingDrafts || {};
+    const currentRows = document.querySelectorAll('[data-mapping-row]');
+    currentRows.forEach(row => {
+      const rowId = row.dataset.mappingRow;
+      if (isSubmappingRowDirty_(row)) {
+        state.submappingDrafts[rowId] = collectSubmappingRowDraft_(row);
+      } else {
+        delete state.submappingDrafts[rowId];
+      }
+    });
+
+    if (currentRows.length > 0) {
+      const actId = currentRows[0].dataset.activityId;
+      if (actId) {
+        state.submappingDraftOrder = state.submappingDraftOrder || {};
+        state.submappingDraftOrder[actId] = Array.from(currentRows).map(r => String(r.dataset.subId));
+      }
+    }
+  }
+
+  function updateSubmappingDirtyTracker_() {
+    const floatingBar = document.getElementById('submapping-floating-bar');
+    const isMappingTab = state.activeSettingsTab === 'tab-mapping';
+    const isSettingsView = !state.view || state.view === 'settings';
+    const isVisibleContext = isSettingsView && isMappingTab;
+
+    saveSubmappingDraftsToState_();
+
+    document.querySelectorAll('[data-mapping-row]').forEach(row => {
+      const dirty = isSubmappingRowDirty_(row);
+      const badge = row.querySelector('.dirty-row-badge');
+      row.style.borderColor = dirty ? 'var(--accent)' : 'var(--border)';
+      if (badge) badge.style.display = dirty ? 'inline-block' : 'none';
+    });
+
+    const dirtyCount = Object.keys(state.submappingDrafts || {}).length;
+    const countSpan = document.getElementById('submapping-dirty-count');
+    if (countSpan) {
+      countSpan.textContent = `${dirtyCount} perubahan belum disimpan`;
+    }
+    if (!floatingBar) return;
+
+    if (isVisibleContext && dirtyCount > 0) {
+      floatingBar.style.transform = 'translateX(-50%) translateY(0)';
+      floatingBar.style.opacity = '1';
+      floatingBar.style.pointerEvents = 'auto';
+    } else {
+      floatingBar.style.transform = 'translateX(-50%) translateY(100px)';
+      floatingBar.style.opacity = '0';
+      floatingBar.style.pointerEvents = 'none';
+    }
+  }
+</script>

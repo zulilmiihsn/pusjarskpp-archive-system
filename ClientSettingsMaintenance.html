@@ -1,0 +1,164 @@
+<script>
+  function technicalSettingsHtml(settings) {
+    const busy = state.workspaceInitLoading;
+    const maintenance = state.bootstrap.maintenance || { triggerInstalled: false, trashedCount: 0, totalCount: 0 };
+    const triggerActive = maintenance.triggerInstalled;
+    const totalCount = maintenance.totalCount || 0;
+    const trashedCount = maintenance.trashedCount || 0;
+
+    return `
+      <div id="technical-form" style="display: flex; flex-direction: column; gap: 20px;">
+        <!-- Section 1: Spreadsheet Konfigurasi -->
+        <div style="border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; background: var(--surface-soft);">
+          <div class="settings-folder-label" style="margin-bottom: 12px; color: var(--accent-mid);">Database Konfigurasi</div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 250px;">
+              <h4 style="font-size: 14px; font-weight: 700; color: var(--text); margin: 0 0 4px 0;">Spreadsheet Konfigurasi Utama</h4>
+              <p style="font-size: 12.5px; color: var(--muted); margin: 0 0 10px 0; line-height: 1.5;">
+                Berkas Google Sheets yang menyimpan seluruh daftar laci kegiatan, pemetaan sub-kegiatan, dan konfigurasi metadata sistem.
+              </p>
+              ${settings.configSpreadsheetId
+                ? `<div style="display: flex; align-items: center; gap: 8px; font-family: monospace; font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); padding: 6px 10px; border-radius: var(--radius); width: fit-content; max-width: 100%; word-break: break-all;">
+                     ${esc(settings.configSpreadsheetId)}
+                   </div>`
+                : ''
+              }
+            </div>
+            <div style="flex-shrink: 0;">
+              ${settings.configSpreadsheetId
+                ? `<a href="https://docs.google.com/spreadsheets/d/${esc(settings.configSpreadsheetId)}/edit" target="_blank" class="btn" style="display: inline-flex; align-items: center; gap: 6px;">
+                     ${iconSvg('externalLink')}
+                     Buka Spreadsheet
+                   </a>`
+                : `<div style="display: flex; flex-direction: column; gap: 6px;">
+                     <input id="config-id" value="" placeholder="Terisi otomatis setelah ruang kerja siap" style="max-width: 300px;">
+                     <span class="small muted" style="font-size: 11.5px;">Terbentuk otomatis setelah menghubungkan ruang kerja utama.</span>
+                   </div>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Pemeliharaan & Otomatisasi -->
+        <div style="border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; background: var(--surface-soft);">
+          <div class="settings-folder-label" style="margin-bottom: 16px; color: var(--accent-mid);">Otomatisasi &amp; Pemeliharaan</div>
+          <div style="display: flex; flex-direction: column; gap: 16px;">
+            <!-- Row 1: Pemicu Pemeliharaan Harian -->
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border);">
+              <div style="flex: 1; min-width: 250px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <h4 style="font-size: 14px; font-weight: 700; color: var(--text); margin: 0;">Pemicu Pemeliharaan Harian</h4>
+                  <span class="status ${triggerActive ? 'status-ok' : ''}">
+                    ${triggerActive ? 'Aktif' : 'Belum Terpasang'}
+                  </span>
+                </div>
+                <p style="font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.5;">
+                  Menjalankan sinkronisasi struktur data dan pembersihan berkala di latar belakang setiap 24 jam untuk kestabilan sistem.
+                </p>
+              </div>
+              <div style="flex-shrink: 0;">
+                <button class="btn btn-sm ${triggerActive ? '' : 'btn-primary'}" id="install-maintenance-trigger" style="display: inline-flex; align-items: center; gap: 6px;">
+                  ${iconSvg('settingsGear')}
+                  ${triggerActive ? 'Pasang Ulang Pemicu' : 'Pasang Pemicu'}
+                </button>
+              </div>
+            </div>
+
+            <!-- Row 2: Pembersihan Sampah Konfigurasi -->
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border);">
+              <div style="flex: 1; min-width: 250px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <h4 style="font-size: 14px; font-weight: 700; color: var(--text); margin: 0;">Pembersihan Sampah Konfigurasi</h4>
+                  <span class="status ${trashedCount > 0 ? 'status-warn' : 'status-ok'}">
+                    ${trashedCount > 0 ? `${trashedCount} Sampah` : 'Sistem Bersih'}
+                  </span>
+                </div>
+                <p style="font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.5;">
+                  Mendeteksi dan menghapus baris pemetaan sub-kegiatan yang foldernya sudah dihapus atau tidak ditemukan lagi di Google Drive.
+                </p>
+                <div style="font-size: 11.5px; color: var(--subtle); margin-top: 6px; font-weight: 500;">
+                  Total Terdaftar: <strong>${totalCount}</strong> sub-kegiatan · Di Tempat Sampah: <strong>${trashedCount}</strong> baris
+                </div>
+              </div>
+              <div style="flex-shrink: 0;">
+                <button class="btn btn-sm btn-danger-outline" id="run-cleanup-now" ${trashedCount > 0 ? '' : 'disabled'} style="display: inline-flex; align-items: center; gap: 6px;">
+                  ${iconSvg('trash')}
+                  Bersihkan Sekarang
+                </button>
+              </div>
+              <div>
+                <button class="btn btn-sm btn-danger-outline" id="cleanup-orphaned-lainlain" ${busy ? 'disabled' : ''}>
+                  ${iconSvg('trash')} Bersihkan lembar kosong
+                </button>
+                <p class="section-subtitle">Hanya lembar dan baris rekap kosong tanpa pemetaan pada tahun yang dipilih.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindSettingsForm() {
+    const triggerButton = document.getElementById('install-maintenance-trigger');
+    if (triggerButton) {
+      triggerButton.addEventListener('click', async () => {
+        try {
+          triggerButton.disabled = true;
+          showProcessToast('Memasang pemicu pemeliharaan...');
+          const result = await api('installMaintenanceTrigger', {});
+          state.bootstrap = await api('getBootstrap', {});
+          render();
+          showToast(result.exists ? 'Pemicu pemeliharaan sudah terpasang.' : 'Pemicu pemeliharaan terpasang.');
+        } catch (error) {
+          showToast(errorMessage(error));
+        } finally {
+          triggerButton.disabled = false;
+        }
+      });
+    }
+
+    const btnRunCleanup = document.getElementById('run-cleanup-now');
+    if (btnRunCleanup) {
+      btnRunCleanup.addEventListener('click', async () => {
+        btnRunCleanup.disabled = true;
+        btnRunCleanup.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span> Membersihkan...';
+        try {
+          const res = await api('cleanupTrashedSubActivities');
+          showToast(res.message);
+          state.bootstrap = await api('getBootstrap', {});
+          render();
+        } catch (e) {
+          showToast(errorMessage(e));
+          btnRunCleanup.disabled = false;
+          btnRunCleanup.innerHTML = `${iconSvg('trash')} Bersihkan Sekarang`;
+        }
+      });
+    }
+
+    const btnCleanupLainLain = document.getElementById('cleanup-orphaned-lainlain');
+    if (btnCleanupLainLain) {
+      btnCleanupLainLain.addEventListener('click', async () => {
+        const year = state.bootstrap.selectedYear;
+        if (!year || !await showConfirmModal('Hapus lembar dan baris rekap kosong tanpa pemetaan untuk seluruh kegiatan tahun ' + year + '? Penghapusan tidak bisa dibatalkan.')) return;
+        btnCleanupLainLain.disabled = true;
+        const original = btnCleanupLainLain.innerHTML;
+        btnCleanupLainLain.textContent = 'Memeriksa lembar...';
+        try {
+          const res = await api('cleanupAllOrphanedSheets', { year });
+          invalidateViewCache();
+          if (res.bootstrap) state.bootstrap = res.bootstrap;
+          showToast('Pembersihan selesai. ' + res.removedSheets.length + ' lembar kosong dan ' + res.removedRows + ' baris rekap dihapus.');
+          renderSettings();
+        } catch (e) {
+          showToast(errorMessage(e), true);
+        } finally {
+          btnCleanupLainLain.disabled = false;
+          btnCleanupLainLain.innerHTML = original;
+        }
+      });
+    }
+
+    bindYearManagementActions_();
+  }
+</script>

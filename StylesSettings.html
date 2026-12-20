@@ -1,0 +1,218 @@
+<style>
+  /* === Settings Cards, Year Pills & Workspace Banners === */
+  .settings-folder-picker-card {
+    background: var(--surface-soft);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    transition: border-color 140ms ease, background-color 140ms ease;
+    cursor: pointer;
+  }
+  .settings-section-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow-xs);
+  }
+  .settings-section-card:last-child { margin-bottom: 0; }
+  .settings-section-header {
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+  }
+  .settings-section-header-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .settings-section-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    letter-spacing: -0.01em;
+  }
+  .settings-section-title svg {
+    width: 18px !important;
+    height: 18px !important;
+    flex-shrink: 0 !important;
+    display: inline-block !important;
+  }
+  .settings-section-subtitle {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 4px;
+    font-weight: 400;
+  }
+  .app-page-card { padding: 24px; }
+  .app-page-card-header { align-items: center; margin-bottom: 20px; }
+  .app-page-card-title-group { min-width: 0; }
+  .app-page-card-icon {
+    width: 22px;
+    height: 22px;
+    display: inline-grid;
+    place-items: center;
+    color: var(--accent-mid);
+    flex: 0 0 auto;
+  }
+  .app-page-card-icon svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+  }
+  .app-page-card-actions { flex-shrink: 0; justify-content: flex-end; }
+  .app-page-card-body { min-width: 0; }
+  .app-page-card-section { margin-bottom: 24px; }
+  .settings-audit-card { padding: 24px; }
+  .settings-audit-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-audit-header .settings-section-title { font-size: 15px; margin: 0; }
+  .settings-audit-empty { min-height: 96px; }
+  .settings-audit-empty strong { color: var(--text); font-size: 14px; }
+  .settings-audit-empty span { font-size: 13px; }
+  .settings-folder-picker-card:hover {
+    border-color: var(--accent-mid);
+    background-color: var(--accent-light);
+  }
+  .settings-folder-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .settings-folder-icon {
+    width: 40px;
+    height: 40px;
+    background: rgba(59, 130, 246, 0.1);
+    color: var(--accent-mid);
+    border-radius: var(--radius-md);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .settings-folder-icon svg { width: 20px; height: 20px; }
+  .settings-folder-details { min-width: 0; }
+  .settings-folder-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .settings-folder-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+  }
+  .year-active-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent-light);
+    border: 1px solid var(--accent-border);
+    padding: 6px 12px;
+    border-radius: 999px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .year-active-pill::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background-color: var(--accent-mid);
+    border-radius: 50%;
+  }
+  .settings-action-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .settings-action-row .form-field { flex: 1; min-width: 200px; }
+  .settings-action-row .btn { height: 42px; }
+  .premium-checklist {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    margin-top: 16px;
+    display: grid;
+    gap: 12px;
+  }
+  .premium-checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .premium-checklist-item.pending { color: var(--muted); }
+  .premium-checklist-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .premium-checklist-icon.ok { background: var(--ok-bg); color: var(--ok); }
+  .premium-checklist-icon.pending { background: var(--border); color: var(--subtle); }
+  .premium-checklist-icon.created { background: var(--warn-bg); color: var(--warn); }
+  .premium-checklist-icon svg { width: 12px; height: 12px; }
+  .workspace-active-banner {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+  }
+  .workspace-active-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .workspace-active-banner-icon {
+    width: 36px;
+    height: 36px;
+    background: var(--ok);
+    color: #fff;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .workspace-active-banner-icon svg { width: 18px; height: 18px; }
+  .workspace-active-banner-text strong {
+    display: block;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .workspace-active-banner-text span { font-size: 12px; color: var(--muted); }
+</style>

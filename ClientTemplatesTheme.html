@@ -1,0 +1,102 @@
+<script>
+  function normalizeTemplateCategoryColor(color) {
+    const candidate = String(color || '').trim().toUpperCase();
+    if (/^#[0-9A-F]{6}$/.test(candidate)) return candidate;
+    return DEFAULT_TEMPLATE_CATEGORY_COLOR;
+  }
+
+  function hexToRgbParts_(hex) {
+    const clean = normalizeTemplateCategoryColor(hex).slice(1);
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16)
+    ].join(', ');
+  }
+
+  function mixHex_(baseHex, targetHex, ratio) {
+    const source = normalizeTemplateCategoryColor(baseHex).slice(1);
+    const target = normalizeTemplateCategoryColor(targetHex || '#FFFFFF').slice(1);
+    const mixed = [0, 2, 4].map(function (offset) {
+      const s = parseInt(source.slice(offset, offset + 2), 16);
+      const t = parseInt(target.slice(offset, offset + 2), 16);
+      const value = Math.round(s + ((t - s) * ratio));
+      return value.toString(16).padStart(2, '0');
+    }).join('');
+    return '#' + mixed.toUpperCase();
+  }
+
+  function colorLabelByHex_(hex) {
+    const normalized = normalizeTemplateCategoryColor(hex);
+    const matched = TEMPLATE_CATEGORY_COLORS.find(function (item) { return item.hex === normalized; });
+    return matched ? matched.name : 'Warna Kustom';
+  }
+
+  function buildTemplateThemeStyle(color, mode) {
+    const base = normalizeTemplateCategoryColor(color);
+    const soft = mixHex_(base, '#FFFFFF', mode === 'neutral' ? 0.78 : 0.50);
+    const mid = mixHex_(base, '#FFFFFF', mode === 'neutral' ? 0.54 : 0.20);
+    const deep = mixHex_(base, '#000000', mode === 'neutral' ? 0.22 : 0.14);
+    const textDark = mixHex_(base, '#000000', 0.58);
+    return [
+      '--tc-primary:' + base,
+      '--tc-primary-rgb:' + hexToRgbParts_(base),
+      '--tc-text-dark:' + textDark,
+      '--template-surface-soft:' + soft,
+      '--template-surface-mid:' + mid,
+      '--template-surface-deep:' + deep,
+      '--template-outline:' + mixHex_(base, '#FFFFFF', 0.18),
+      'background:linear-gradient(135deg, ' + soft + ' 0%, ' + mid + ' 56%, ' + base + ' 100%)',
+      'border-color:' + deep
+    ].join('; ');
+  }
+
+  function cachedBuildTemplateThemeStyle(color, mode) {
+    const key = (color || '#2563EB') + '|' + (mode || 'default');
+    if (_themeStyleCache[key]) return _themeStyleCache[key];
+    _themeStyleCache[key] = buildTemplateThemeStyle(color, mode);
+    return _themeStyleCache[key];
+  }
+
+  function getCatCount(data) {
+    let total = (data.uncategorized || []).length;
+    (data.categories || []).forEach(function (category) {
+      total += (category.files || []).length;
+    });
+    return total;
+  }
+
+  function getRealTemplateCategories(data) {
+    return (data.categories || []).map(function (category) {
+      return Object.assign({}, category, {
+        color: normalizeTemplateCategoryColor(category.color),
+        fileCount: (category.files || []).length,
+        kind: 'category'
+      });
+    });
+  }
+
+  function buildTemplateCategoryList(data) {
+    return getRealTemplateCategories(data);
+  }
+
+  function getActiveTemplateCategoryId(data, prebuiltCategories) {
+    const availableIds = (prebuiltCategories || buildTemplateCategoryList(data)).map(function (item) { return item.id; });
+    if (state.templateActiveCategoryId && availableIds.indexOf(state.templateActiveCategoryId) === -1) {
+      state.templateActiveCategoryId = '';
+    }
+    return state.templateActiveCategoryId;
+  }
+
+  function getVisibleTemplateSections(data, prebuiltCategories, activeId) {
+    if (!activeId) return [];
+    const selected = (prebuiltCategories || getRealTemplateCategories(data)).find(function (category) { return category.id === activeId; });
+    return selected ? [{
+      id: selected.id,
+      name: selected.name,
+      color: selected.color,
+      files: selected.files || [],
+      kind: 'category'
+    }] : [];
+  }
+</script>

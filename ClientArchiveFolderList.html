@@ -1,0 +1,217 @@
+<script>
+  function archiveFoldersSectionHtml(folders, context, suffix) {
+    if (!folders.length) return '';
+    return `
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Folder Turunan <span id="archive-folder-count">(${folders.length}${suffix})</span></h2>
+        </div>
+      </div>
+      <div class="folders-grid">
+        ${folders.map(folder => archiveChildFolderRow(folder, context)).join('')}
+      </div>
+    `;
+  }
+
+  function archiveSentinelHtml(hasMore) {
+    if (!hasMore) return '';
+    return `
+      <div class="archive-loading-inline" data-archive-folder-sentinel>
+        <div class="archive-list-row archive-list-row-skeleton">
+          <span class="archive-row-icon"></span>
+          <div class="archive-row-text">
+            <div class="archive-skeleton-line title"></div>
+            <div class="archive-skeleton-line subtitle"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveSuratBodyHtml(surat, hasMore) {
+    if (surat.length > 0) {
+      return `<div class="archive-file-list archive-file-list-scrollable" id="archive-surat-list">${surat.map(file => archiveFileRow(file)).join('')}${archiveSentinelHtml(hasMore)}</div>`;
+    }
+    return `
+      <div class="archive-empty-block">
+        <strong>Belum ada item.</strong>
+        <span>Klik <strong>Tambah Item</strong> di atas untuk mengarsipkan item pertama di folder ini.</span>
+      </div>
+    `;
+  }
+
+  function archiveDokumenBodyHtml(dokumen) {
+    if (dokumen.length > 0) {
+      return `<div class="archive-file-list" id="archive-dokumen-list">${dokumen.map(file => archiveDokumenRow(file)).join('')}</div>`;
+    }
+    return `
+      <div class="archive-empty-block">
+        <strong>Belum ada dokumen.</strong>
+        <span>Klik <strong>Tambah Dokumen</strong> di atas untuk menautkan dokumen Drive ke folder ini.</span>
+      </div>
+    `;
+  }
+
+  function archiveFolderContentHtml(result, context) {
+    const folders = getValidArchiveFolders_(result);
+    const split = splitArchiveFiles_(result, context);
+    const surat = split.surat;
+    const dokumen = split.dokumen;
+    const hasMore = !!result.nextPageToken;
+    const suffix = hasMore ? '+' : '';
+    const savedGrid = localStorage.getItem('portal_arsip_split_ratio') || '';
+    const styleAttr = savedGrid ? ` style="grid-template-columns: ${savedGrid};"` : '';
+    return `
+      <div id="archive-folders-region">${archiveFoldersSectionHtml(folders, context, suffix)}</div>
+
+      <div class="archive-folder-grid" id="archive-folder-grid"${styleAttr}>
+        <div>
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Item <span class="muted" id="archive-surat-count" style="font-size:0.85em;font-weight:400;">(${surat.length}${suffix})</span></h2>
+            </div>
+          </div>
+          <div id="archive-surat-body">${archiveSuratBodyHtml(surat, hasMore)}</div>
+        </div>
+
+        <div class="archive-folder-resizer" id="archive-resizer" title="Geser untuk mengatur lebar"></div>
+
+        <div>
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Dokumen <span class="muted" id="archive-dokumen-count" style="font-size:0.85em;font-weight:400;">(${dokumen.length}${suffix})</span></h2>
+            </div>
+          </div>
+          <div id="archive-dokumen-body">${archiveDokumenBodyHtml(dokumen)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveChildFolderRow(folder, context) {
+    const activityId = context.activity ? context.activity.activity_id : '';
+    const mappedSub = findMappedSubActivityForFolder_(context.activity, folder.id);
+    const isMappedSub = !!mappedSub;
+    return `
+      <div class="tall-card tall-card-folder tall-card-${esc(activityId)}" data-open-folder data-folder-id="${esc(folder.id)}" data-folder-name="${esc(folder.name)}" role="button" tabindex="0" aria-label="Buka folder ${esc(folder.name)}">
+        <div class="tall-card-top">
+          <div class="tall-card-header-row">
+            <span class="tall-card-badge">Folder</span>
+            <span class="tall-card-metadata">Folder Turunan</span>
+          </div>
+          <div class="tall-card-actions tall-card-actions-top" style="display: ${isGuest() ? 'none' : 'block'}">
+            <div class="dropdown">
+              <button class="sub-action-btn" data-action="toggle-dropdown" title="Opsi lainnya" aria-label="Opsi untuk folder ${esc(folder.name)}">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>
+                </svg>
+              </button>
+              <div class="sub-dropdown-menu">
+                ${isMappedSub ? `
+                  <button class="sub-dropdown-item" data-edit-sub-folder data-folder-id="${esc(folder.id)}" data-folder-name="${esc(folder.name)}" data-sub-id="${esc(mappedSub.sub_activity_id)}">Edit Sub-kegiatan</button>
+                  <button class="sub-dropdown-item sub-dropdown-danger" data-trash-sub-folder data-folder-id="${esc(folder.id)}" data-folder-name="${esc(folder.name)}" data-sub-id="${esc(mappedSub.sub_activity_id)}">Hapus</button>
+                ` : `
+                  <button class="sub-dropdown-item" data-rename-folder data-folder-id="${esc(folder.id)}" data-folder-name="${esc(folder.name)}">Ganti Nama Folder</button>
+                  <button class="sub-dropdown-item sub-dropdown-danger" data-trash-folder data-folder-id="${esc(folder.id)}" data-folder-name="${esc(folder.name)}">Hapus</button>
+                `}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tall-card-middle">
+          <div class="tall-card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+          </div>
+          <h3 class="tall-card-title">${esc(folder.name)}</h3>
+          <div class="tall-card-desc">
+            Klik untuk membuka isi folder turunan
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveFileRow(file) {
+    const size = file.size ? (file.size / 1024 / 1024).toFixed(2) + ' MB' : '-';
+    const status = file.archiveState;
+    const notice = {
+      MISSING: 'Belum tercatat di spreadsheet',
+      DUPLICATE: 'Belum tercatat · Isi identik dengan arsip lain',
+      DETAIL_ONLY: 'Sudah tercatat · Riwayat belum lengkap',
+      CHECK: 'Periksa tautan di spreadsheet',
+      UNKNOWN: 'Status belum bisa diperiksa'
+    }[status];
+    const restore = status === 'MISSING' || status === 'DUPLICATE' || status === 'DETAIL_ONLY';
+    return `
+      <div class="archive-list-row">
+        <a class="archive-row-main" href="${esc(file.url)}" target="_blank">
+          <span class="archive-row-icon archive-row-icon-file">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+            </svg>
+          </span>
+          <span class="archive-row-text">
+            <strong title="${esc(file.name)}">${esc(file.name)}</strong>
+            ${notice ? `<span class="archive-registration-note">${esc(notice)}</span>` : ''}
+            <small>${esc(size)} - diperbarui ${esc(formatDateTime(file.updated))}</small>
+          </span>
+        </a>
+        <div class="archive-row-actions">
+          ${restore ? `<button class="btn btn-sm btn-outline" data-edit-metadata data-registration="${status}" data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" data-file-url="${esc(file.url)}" aria-label="${status === 'DETAIL_ONLY' ? 'Pulihkan riwayat' : 'Mulai Edit'} ${esc(file.name)}">${status === 'DETAIL_ONLY' ? 'Pulihkan riwayat' : 'Mulai Edit'}</button>` : notice ? '' : `
+          <button class="icon-btn" data-edit-metadata data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" data-file-url="${esc(file.url)}" title="Edit metadata item" aria-label="Edit metadata item ${esc(file.name)}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"/>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+            </svg>
+          </button>
+          `}
+          ${isGuest() ? '' : `<button class="icon-btn danger" data-trash-file data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" title="Hapus item" aria-label="Hapus item ${esc(file.name)}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18"/>
+              <path d="M8 6V4h8v2"/>
+              <path d="M19 6l-1 14H6L5 6"/>
+            </svg>
+          </button>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveDokumenRow(file) {
+    return `
+      <div class="archive-list-row">
+        <a class="archive-row-main" href="${esc(file.url)}" target="_blank">
+          <span class="archive-row-icon archive-row-icon-link">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 4.9"/>
+              <path d="M14 11a5 5 0 0 0-7.1 0l-2.4 2.4a5 5 0 0 0 7.1 7.1L13 19.1"/>
+            </svg>
+          </span>
+          <span class="archive-row-text">
+            <strong title="${esc(file.name)}">${esc(file.name)}</strong>
+            <small>Tautan Google Drive</small>
+          </span>
+        </a>
+        <div class="archive-row-actions">
+          <button class="icon-btn" data-edit-shortcut data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" title="Edit tautan dokumen" aria-label="Edit tautan ${esc(file.name)}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"/>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+            </svg>
+          </button>
+          ${isGuest() ? '' : `<button class="icon-btn danger" data-trash-file data-file-id="${esc(file.id)}" data-file-name="${esc(file.name)}" title="Hapus dokumen" aria-label="Hapus dokumen ${esc(file.name)}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18"/>
+              <path d="M8 6V4h8v2"/>
+              <path d="M19 6l-1 14H6L5 6"/>
+            </svg>
+          </button>`}
+        </div>
+      </div>
+    `;
+  }
+</script>

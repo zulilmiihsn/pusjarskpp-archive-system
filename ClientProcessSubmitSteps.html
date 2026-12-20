@@ -1,0 +1,176 @@
+<script>
+  /* handleFinalize helpers */
+
+  async function awaitSourceFileId_() {
+    const draft = state.draft;
+    const source = draft.sourceFile;
+    if (_pendingUpload) {
+      showProcessToast('Menyelesaikan unggahan...', true);
+      await _pendingUpload;
+      if (state.draft !== draft || draft.sourceFile !== source) return null;
+    }
+    const sourceFileId = source ? source.id : '';
+    if (sourceFileId) return sourceFileId;
+
+    const fileInput = document.getElementById('source-file');
+    if (fileInput && fileInput.files && fileInput.files[0]) {
+      const file = fileInput.files[0];
+      const id = await uploadAndGetId(fileInput);
+      if (state.draft !== draft || draft.sourceFile !== source || fileInput.files[0] !== file || id === null) return null;
+      if (id) {
+        state.draft.sourceFile = { id: id, name: fileInput.files[0].name };
+        saveProcessStateToLocal();
+        return id;
+      }
+    }
+    return '';
+  }
+
+  function snapshotDraftState_() {
+    const snap = {
+      targetFolderId: state.draft.targetFolderId || (state.draft.subActivity ? state.draft.subActivity.folder_id : ''),
+      activityId: state.draft.activity ? state.draft.activity.activity_id : '',
+      subActivityId: state.draft.subActivity ? state.draft.subActivity.sub_activity_id : '',
+      year: state.draft.year,
+      editMode: !!state.editMode,
+      archiveId: state.draft.archiveId || '',
+      returnFolder: state.editReturnFolder,
+      draftCopy: JSON.parse(JSON.stringify(state.draft)),
+      prevNomorItemArsip: state.draft.metadata ? state.draft.metadata.nomor_item_arsip : ''
+    };
+    // Sertakan urutan unik per-sesi agar dua finalize (mis. tahun sama) tak saling
+    // menimpa slot pemulihan di localStorage.
+    window._restoreSeq = (window._restoreSeq || 0) + 1;
+    const restoreKey = 'portal_arsip_restore_' + (snap.year || 'default') + '_' + window._restoreSeq;
+    try {
+      localStorage.setItem(restoreKey, JSON.stringify({ draft: snap.draftCopy, returnFolder: snap.returnFolder }));
+    } catch (e) {
+      console.warn('Gagal menyimpan cadangan pemulihan lokal:', e);
+    }
+    snap.restoreKey = restoreKey;
+    return snap;
+  }
+
+  function resetFormAfterSubmit_(snap) {
+    let nextNomorItemArsip = '01';
+    if (snap.prevNomorItemArsip && !isNaN(snap.prevNomorItemArsip)) {
+      nextNomorItemArsip = String(parseInt(snap.prevNomorItemArsip, 10) + 1).padStart(2, '0');
+    }
+    if (!snap.editMode) {
+      // Pertahankan konteks terakhir (kegiatan/sub/folder) untuk entri
+      // berikutnya; tanpa ini render ulang jatuh ke kegiatan pertama
+      // sementara breadcrumb/target lama tetap menempel.
+      if (snap.activityId) state.preselectedActivityId = snap.activityId;
+      if (snap.subActivityId) state.preselectedSubActivityId = snap.subActivityId;
+      if (snap.targetFolderId) state.preselectedTargetFolderId = snap.targetFolderId;
+      if (snap.draftCopy && snap.draftCopy.targetFolderName) {
+        state.preselectedTargetFolderName = snap.draftCopy.targetFolderName;
+      }
+      if (snap.draftCopy && snap.draftCopy.folderBreadcrumb && snap.draftCopy.folderBreadcrumb.length) {
+        state.preselectedFolderBreadcrumb = snap.draftCopy.folderBreadcrumb.slice();
+      }
+    }
+    state.draft = null;
+    state.editMode = false;
+    state.editReturnFolder = null;
+    state.selectedFile = null;
+    state.draftPrompted = false;
+    _parseResults = null;
+    _parseDone = false;
+    clearProcessStateFromLocal();
+    invalidateViewCache('archive_folder');
+    renderProcess();
+
+    if (!snap.editMode && state.draft && state.draft.metadata) {
+      state.draft.metadata.nomor_item_arsip = nextNomorItemArsip;
+      const input = document.querySelector('[data-field="nomor_item_arsip"]');
+      if (input) input.value = nextNomorItemArsip;
+      updateFileName();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Stepped finalize: arsip baru (3 langkah)
+  async function submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast, afterValidation) {
+    const basePayload = {
+      year: snap.year,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
+      metadata: metadata,
+      sourceFileId: sourceFileId
+    };
+
+    const session = getAuthGeneration();
+    // Step 1: Validasi
+    const step1 = await api('archiveStep_validate', basePayload);
+    if (getAuthGeneration() !== session) throw new Error('Sesi berubah. Silakan masuk kembali.');
+    if (afterValidation) afterValidation();
+
+    // Step 2: Copy file
+    const recoverExisting = !!snap.draftCopy?.sourceFile?.recoverExisting;
+    progressToast.advance(recoverExisting ? 'Memeriksa berkas di Drive...' : 'Menyalin berkas ke folder...');
+    const step2 = await api('archiveStep_copyFile', {
+      sourceFileId: step1.sourceFileId,
+      recoverExisting,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
+      targetFolderId: snap.targetFolderId,
+      finalFileName: step1.metadata.lokasi_simpan,
+      year: snap.year
+    });
+
+    // Step 3: Tulis spreadsheet + log
+    progressToast.advance('Menulis data ke spreadsheet...');
+    snap.placedFile = { id: step2.finalFileId, name: step2.finalFileName, url: step2.finalFileUrl, recoverExisting: true };
+    const writePayload = {
+      year: snap.year,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
+      archiveId: step1.archiveId,
+      finalFileId: step2.finalFileId,
+      recoverExisting,
+      allowIdenticalContent: recoverExisting && snap.draftCopy?.sourceFile?.allowIdenticalContent === true,
+      sourceFileId: step1.sourceFileId,
+      targetFolderId: snap.targetFolderId,
+      metadata: step1.metadata,
+      autoItemNumber: step1.autoItemNumber,
+      createdBy: step1.createdBy
+    };
+
+    if (getAuthGeneration() !== session) throw new Error('Sesi berubah. Silakan masuk kembali.');
+    try {
+      return await api('archiveStep_writeAndLog', writePayload);
+    } catch (error) {
+      if (error.code !== 'ARCHIVE_LOCK_BUSY' || getAuthGeneration() !== session) throw error;
+      // Gunakan penanda dan ID file yang sama. Jangan ulangi validasi atau penyalinan.
+      return api('archiveStep_writeAndLog', writePayload);
+    }
+  }
+
+  // Stepped finalize: edit metadata (2 langkah)
+  async function submitEditPayloadStepped_(snap, metadata, progressToast) {
+    const basePayload = {
+      year: snap.year,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
+      metadata: metadata,
+      sourceFileId: snap.draftCopy && snap.draftCopy.sourceFile ? snap.draftCopy.sourceFile.id : ''
+    };
+
+    // Step 1: Validasi (reuse existing validateArchiveFields for edit)
+    const validation = await api('validateArchiveFields', {
+      year: snap.year,
+      activityId: snap.activityId,
+      subActivityId: snap.subActivityId,
+      archiveId: snap.archiveId,
+      nomor_item_arsip: metadata.nomor_item_arsip || ''
+    });
+
+    if (!validation.valid) throw new Error(validation.errors[0]?.message || 'Periksa kembali metadata arsip.');
+
+    // Step 2: Simpan perubahan
+    progressToast.advance('Menyimpan perubahan...');
+    basePayload.archiveId = snap.archiveId;
+    return api('editMetadata', basePayload);
+  }
+</script>

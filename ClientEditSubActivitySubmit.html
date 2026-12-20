@@ -1,0 +1,173 @@
+<script>
+  const LOCK_FIELD_TO_INPUT_ID_ = {
+    akses: 'rename-sub-klasifikasi-akses',
+    jumlah: 'rename-sub-jumlah',
+    nomorBerkas: 'rename-sub-nomor-berkas',
+    kodeKlasifikasi: 'rename-sub-kode-klasifikasi',
+    filingCabinet: 'rename-sub-no-filing-cabinet',
+    noLaci: 'rename-sub-no-laci',
+    noFolder: 'rename-sub-no-folder'
+  };
+
+  async function toggleLock_(field) {
+    const isCurrentlyLocked = (_currentMetadataLocks[field] !== false);
+    const newLockState = !isCurrentlyLocked;
+    _currentMetadataLocks[field] = newLockState;
+    updateLockUI_(field, newLockState);
+
+    if (newLockState === false && _currentEditSub) {
+      const processToast = showProcessToast('Menghitung nilai default dari detail sheet...');
+      try {
+        const year = state.bootstrap.settings.currentYear;
+        const res = await api('getArchiveMetadataDefaults', {
+          year: year,
+          activityId: _currentEditSub.activity.activity_id,
+          subActivityId: _currentEditSub.sub.sub_activity_id,
+          forceCalculate: true
+        });
+        const meta = res && res.metadata ? res.metadata : {};
+        if (field === 'kurunWaktu') {
+          const ksEl = document.getElementById('rename-sub-kurun-start');
+          const keEl = document.getElementById('rename-sub-kurun-end');
+          const kurunParts = String(meta.kurun_waktu || '').trim().split(/\s+-\s+/);
+          if (ksEl) ksEl.value = parseKurunDate_(kurunParts[0] || '');
+          if (keEl) keEl.value = parseKurunDate_(kurunParts[1] || '');
+          syncDateDisplay_(ksEl); syncDateDisplay_(keEl);
+        } else if (field === 'akses') {
+          const aEl = document.getElementById('rename-sub-klasifikasi-akses');
+          if (aEl && meta.klasifikasi_akses) aEl.value = meta.klasifikasi_akses;
+        } else if (field === 'jumlah') {
+          const jEl = document.getElementById('rename-sub-jumlah');
+          if (jEl && meta.jumlah) jEl.value = meta.jumlah;
+        } else if (field === 'nomorBerkas') {
+          const nbEl = document.getElementById('rename-sub-nomor-berkas');
+          if (nbEl) nbEl.value = meta.no_berkas || (_currentEditSub.sub ? _currentEditSub.sub.sort_order : '') || '';
+        } else if (field === 'filingCabinet') {
+          const cfEl = document.getElementById('rename-sub-no-filing-cabinet');
+          if (cfEl) cfEl.value = meta.no_filing_cabinet || '';
+        } else if (field === 'noLaci') {
+          const lEl = document.getElementById('rename-sub-no-laci');
+          if (lEl) lEl.value = meta.no_laci || '';
+        } else if (field === 'noFolder') {
+          const nfEl = document.getElementById('rename-sub-no-folder');
+          if (nfEl) nfEl.value = meta.no_folder || (_currentEditSub.sub ? _currentEditSub.sub.sort_order : '') || '';
+        }
+        removeToast(processToast);
+      } catch (e) {
+        showToast('Gagal menghitung nilai default: ' + e.message);
+      }
+    }
+  }
+
+  function updateLockUI_(field, isLocked) {
+    const btn = document.getElementById('btn-lock-' + (field === 'kurunWaktu' ? 'kurun' : field));
+    if (!btn) return;
+    btn.innerHTML = isLocked ? SVG_LOCK : SVG_UNLOCK;
+    btn.title = isLocked ? 'Mode Formula. Klik untuk ubah manual.' : 'Mode Manual. Klik untuk kunci ke formula.';
+
+    if (field === 'kurunWaktu') {
+      const startEl = document.getElementById('rename-sub-kurun-start');
+      const endEl = document.getElementById('rename-sub-kurun-end');
+      if (startEl) { startEl.disabled = isLocked; if (startEl._dpDisplay) startEl._dpDisplay.disabled = isLocked; }
+      if (endEl) { endEl.disabled = isLocked; if (endEl._dpDisplay) endEl._dpDisplay.disabled = isLocked; }
+      return;
+    }
+
+    const inputId = LOCK_FIELD_TO_INPUT_ID_[field];
+    const targetEl = inputId ? document.getElementById(inputId) : null;
+    if (targetEl) targetEl.disabled = isLocked;
+  }
+
+  function formatEditSubKurunDate_(isoDate) {
+    if (!isoDate) return '';
+    const parts = String(isoDate).split('-');
+    if (parts.length !== 3) return '';
+    const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const idx = Number(parts[1]) - 1;
+    if (idx < 0 || idx > 11) return '';
+    return String(Number(parts[2])) + ' ' + months[idx] + ' ' + parts[0];
+  }
+
+  async function submitEditSub() {
+    if (!_currentEditSub) return;
+    const activity = _currentEditSub.activity;
+    const sub = _currentEditSub.sub;
+    const submitBtn = document.getElementById('btn-submit-rename-sub');
+    const newName = document.getElementById('rename-sub-name').value.trim();
+    if (!newName) { showToast('Nama sub-kegiatan wajib diisi.'); return; }
+
+    const isAddMode = !sub;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Menyimpan...';
+    const year = state.bootstrap.settings.currentYear;
+
+    const startText = formatEditSubKurunDate_(document.getElementById('rename-sub-kurun-start').value);
+    const endText = formatEditSubKurunDate_(document.getElementById('rename-sub-kurun-end').value);
+    const kurunWaktu = startText && endText ? startText + ' - ' + endText : (startText || endText || '');
+
+    try {
+      let result;
+      if (isAddMode) {
+        result = await api('addSubActivity', {
+          activityId: activity.activity_id,
+          subActivityName: newName,
+          formalArchiveName: (document.getElementById('rename-sub-formal-name') || {}).value || '',
+          targetSheetName: (document.getElementById('rename-sub-sheet-name') || {}).value || '',
+          noFolder: (document.getElementById('rename-sub-no-folder') || {}).value || '',
+          parentFolderName: _currentEditSub.forceParentName || '',
+          year: year
+        });
+      } else {
+        result = await api('renameSubActivity', {
+          activityId: activity.activity_id,
+          subActivityId: sub.sub_activity_id,
+          newName: newName,
+          formalArchiveName: (document.getElementById('rename-sub-formal-name') || {}).value || '',
+          targetSheetName: (document.getElementById('rename-sub-sheet-name') || {}).value || '',
+          noFolder: (document.getElementById('rename-sub-no-folder') || {}).value || '',
+          mappingStatus: 'SIAP',
+          year: year
+        });
+      }
+
+      state.bootstrap = result.bootstrap;
+      const targetSubId = isAddMode ? result.subActivity.sub_activity_id : sub.sub_activity_id;
+
+      if (targetSubId) {
+        await api('updateSubActivityMetadata', {
+          activityId: activity.activity_id,
+          subActivityId: targetSubId,
+          nomorBerkas: document.getElementById('rename-sub-nomor-berkas').value.trim(),
+          kodeKlasifikasi: document.getElementById('rename-sub-kode-klasifikasi') ? document.getElementById('rename-sub-kode-klasifikasi').value.trim() : '',
+          kurunWaktu: kurunWaktu,
+          noFilingCabinet: document.getElementById('rename-sub-no-filing-cabinet').value.trim(),
+          noLaci: document.getElementById('rename-sub-no-laci').value.trim(),
+          noFolder: document.getElementById('rename-sub-no-folder').value.trim(),
+          klasifikasiAkses: document.getElementById('rename-sub-klasifikasi-akses').value,
+          ket: document.getElementById('rename-sub-keterangan').value.trim(),
+          jumlah: document.getElementById('rename-sub-jumlah').value.trim(),
+          metadataLocks: JSON.stringify(_currentMetadataLocks),
+          year: year
+        });
+      }
+
+      closeEditSubModal();
+
+      if (state.view === 'archive_folder' && typeof renderArchiveFolder === 'function') {
+        renderArchiveFolder();
+      } else if (typeof window.renderActivityDetail === 'function') {
+        window.renderActivityDetail();
+      } else if (typeof renderActivityDetail === 'function') {
+        renderActivityDetail();
+      } else if (typeof render === 'function') {
+        render();
+      }
+      showToast('Sub-kegiatan berhasil diperbarui.');
+    } catch (error) {
+      showToast('Gagal: ' + errorMessage(error));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = isAddMode ? 'Buat Sub-kegiatan' : 'Simpan Sub-kegiatan';
+    }
+  }
+</script>

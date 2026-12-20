@@ -1,0 +1,248 @@
+<script>
+  function bindArchiveFolderSentinelObserver(context) {
+    if (archiveFolderObserver) { archiveFolderObserver.disconnect(); archiveFolderObserver = null; }
+    const sentinel = document.querySelector('[data-archive-folder-sentinel]');
+    if (!sentinel) return;
+    const scrollContainer = document.getElementById('archive-surat-list') || document.getElementById('content');
+    archiveFolderObserver = new IntersectionObserver(function (entries) {
+      if (entries.some(function (e) { return e.isIntersecting; })) {
+        loadMoreArchiveFolderContent(context);
+      }
+    }, { root: scrollContainer, rootMargin: '150px' });
+    archiveFolderObserver.observe(sentinel);
+  }
+
+  function bindArchiveFolderShell(context) {
+    const back = document.getElementById('archive-back');
+    if (back) {
+      back.addEventListener('click', () => {
+        if (context.subActivity && context.folderId !== context.subActivity.folder_id) {
+          setView('archive_folder', {
+            activityId: context.activity.activity_id,
+            subActivityId: context.subActivity.sub_activity_id,
+            folderId: context.subActivity.folder_id,
+            folderName: context.subActivity.sub_activity_name,
+            folderBreadcrumb: [context.activity.activity_name, context.subActivity.sub_activity_name]
+          });
+        } else {
+          setView('activity_detail', { activityId: context.activity.activity_id });
+        }
+      });
+    }
+
+    document.getElementById('archive-sort-by-date')?.addEventListener('click', event => {
+      sortArchiveSubActivityByDate_(event.currentTarget, context);
+    });
+
+    document.getElementById('archive-add-file')?.addEventListener('click', () => {
+      state.draft = null;
+      state.draftPrompted = false;
+      state.selectedFile = null;
+      state.editMode = false;
+      state.editReturnFolder = null;
+      setView('process', {
+        preselectedActivityId: context.activity.activity_id,
+        preselectedSubActivityId: context.subActivity.sub_activity_id,
+        targetFolderId: context.folderId,
+        targetFolderName: context.folderName || context.subActivity.sub_activity_name,
+        folderBreadcrumb: buildArchiveBreadcrumb(context)
+      });
+    });
+
+    document.getElementById('doc-add-dropdown-menu')?.addEventListener('click', function (e) {
+      const item = e.target.closest('[data-doc-category]');
+      if (!item) return;
+      const categoryId = item.dataset.docCategory;
+      const categoryName = item.dataset.docCategoryName;
+      const category = getDocCategories_().find(function (c) { return c.id === categoryId; });
+      if (!category) return;
+      e.target.closest('.sub-dropdown-menu')?.classList.remove('open');
+
+      const availableCats = getUnfilledDocCategories_(window.currentArchiveResultFiles || []);
+      openArchiveDocLinkModal({
+        title: 'Tambah Dokumen',
+        categoryName: categoryName,
+        allCategories: availableCats,
+        contextParts: buildArchiveBreadcrumb(context),
+        currentUrl: '',
+        onSubmit: function (url, cat) {
+          return submitAddArchiveDocLink_(context, categoryId, categoryName, url, cat);
+        }
+      });
+    });
+
+    document.getElementById('archive-add-folder')?.addEventListener('click', () => {
+      openArchiveFolderModal({
+        mode: 'add-folder',
+        title: 'Tambah Folder Turunan',
+        label: 'Nama folder',
+        value: '',
+        submitText: 'Tambah',
+        payload: { parentFolderId: context.folderId }
+      });
+    });
+
+    document.getElementById('archive-edit-sub-metadata')?.addEventListener('click', () => {
+      if (typeof openEditSubModal === 'function') {
+        openEditSubModal(context.activity, context.subActivity);
+      }
+    });
+
+    document.getElementById('archive-convert-to-parent')?.addEventListener('click', () => {
+      openModal_('convert-parent-modal');
+      const input = document.getElementById('new-convert-sub-name');
+      if (input) { input.value = ''; input.focus(); }
+    });
+
+    document.getElementById('btn-cancel-convert')?.addEventListener('click', () => closeModal_('convert-parent-modal'));
+    document.getElementById('btn-cancel-convert-icon')?.addEventListener('click', () => closeModal_('convert-parent-modal'));
+    document.getElementById('btn-submit-convert')?.addEventListener('click', () => submitConvertSubActivityToParent_(context));
+  }
+
+  async function handleArchiveTrashFolder_(button, context, isSubFolder) {
+    const folderName = button.dataset.folderName;
+    const confirmMsg = isSubFolder
+      ? 'Hapus sub-kegiatan "' + folderName + '" dan pindahkan foldernya ke Tempat Sampah?'
+      : 'Pindahkan folder "' + folderName + '" ke Tempat Sampah?';
+    if (!await showConfirmModal(confirmMsg)) return;
+    button.disabled = true;
+
+    // OPTIMISTIC DELETE
+    if (window._optimisticDeletedFolders) {
+      if (isSubFolder) window._optimisticDeletedFolders.add(button.dataset.subId);
+      if (button.dataset.folderId) window._optimisticDeletedFolders.add(button.dataset.folderId);
+    }
+    const row = button.closest('.tall-card') || button.closest('.archive-list-row');
+    if (row) row.style.display = 'none';
+
+    const apiName = isSubFolder ? 'trashSubActivityFolder' : 'trashArchiveFolder';
+    const payload = isSubFolder
+      ? {
+          activityId: context.activity.activity_id,
+          subActivityId: button.dataset.subId,
+          year: state.bootstrap.settings.currentYear
+        }
+      : { folderId: button.dataset.folderId };
+    const successMsg = isSubFolder ? 'Sub-kegiatan dihapus.' : 'Folder dipindahkan ke Tempat Sampah.';
+    const loadingMsg = (isSubFolder ? 'Menghapus sub-kegiatan "' : 'Menghapus folder "') + folderName + '"...';
+
+    const result = await archiveFolderAction(apiName, payload, context, successMsg, loadingMsg);
+    if (isSubFolder && result && result.bootstrap) {
+      state.bootstrap = result.bootstrap;
+      populateDashboardNav();
+    } else if (!result && row) {
+      row.style.display = ''; // restore on fail
+    }
+    button.disabled = false;
+  }
+
+  async function handleArchiveTrashFile_(button, context) {
+    if (!await showConfirmModal('Pindahkan dokumen "' + button.dataset.fileName + '" ke Tempat Sampah? Baris spreadsheet akan dihapus beserta pengurutan ulang nomor item.')) return;
+    button.disabled = true;
+
+    // OPTIMISTIC DELETE
+    if (window._optimisticDeletedFiles) window._optimisticDeletedFiles.add(button.dataset.fileId);
+    const row = button.closest('.archive-list-row');
+    if (row) row.style.display = 'none';
+
+    const result = await archiveFolderAction('trashArchiveFile', {
+      fileId: button.dataset.fileId,
+      activityId: context.activity ? context.activity.activity_id : '',
+      subActivityId: context.subActivity ? context.subActivity.sub_activity_id : '',
+      year: (state && state.selectedYear) || (state && state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || ''
+    }, context, 'Dokumen dan baris spreadsheet berhasil dihapus.', 'Menghapus dokumen "' + button.dataset.fileName + '"...');
+
+    if (!result && row) row.style.display = ''; // restore on fail
+    button.disabled = false;
+  }
+
+  function bindArchiveFolderContent(result, context) {
+    bindArchiveFolderSentinelObserver(context);
+
+    const dropdownMenu = document.getElementById('doc-add-dropdown-menu');
+    if (dropdownMenu) {
+      window.currentArchiveResultFiles = result.files || [];
+      const availableCats = getUnfilledDocCategories_(window.currentArchiveResultFiles);
+      if (!availableCats || availableCats.length === 0) {
+        dropdownMenu.innerHTML = '<div class="sub-dropdown-item small muted" style="pointer-events:none;">Semua dokumen sudah ditambahkan</div>';
+      } else {
+        dropdownMenu.innerHTML = availableCats.map(function (cat) {
+          return '<button class="sub-dropdown-item" data-doc-category="' + esc(cat.id) + '" data-doc-category-name="' + esc(cat.name) + '">' + esc(cat.name) + '</button>';
+        }).join('');
+      }
+    }
+
+    document.querySelectorAll('[data-edit-shortcut]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        openArchiveShortcutEditor_(button, context);
+      });
+    });
+
+    document.querySelectorAll('[data-open-folder]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.sub-card-actions')) return;
+        if (e.target.closest('.archive-row-actions')) return;
+        if (e.target.closest('.tall-card-actions')) return;
+        const nextName = el.dataset.folderName;
+        const mappedSub = findMappedSubActivityForFolder_(context.activity, el.dataset.folderId);
+        const nextBreadcrumb = mappedSub
+          ? breadcrumbForMappedSubActivity_(context.activity, mappedSub, nextName)
+          : buildArchiveBreadcrumb(context).concat(nextName);
+        setView('archive_folder', {
+          activityId: context.activity.activity_id,
+          subActivityId: mappedSub ? mappedSub.sub_activity_id : context.subActivity.sub_activity_id,
+          folderId: el.dataset.folderId,
+          folderName: nextName,
+          folderBreadcrumb: nextBreadcrumb
+        });
+      });
+    });
+
+    document.querySelectorAll('[data-rename-folder]').forEach(button => {
+      button.addEventListener('click', (e) => {
+        const menu = e.target.closest('.sub-dropdown-menu');
+        if (menu) menu.classList.remove('open');
+        openArchiveFolderModal({
+          mode: 'rename-folder',
+          title: 'Ganti Nama Folder',
+          label: 'Nama folder',
+          value: button.dataset.folderName,
+          submitText: 'Simpan',
+          payload: { folderId: button.dataset.folderId }
+        });
+      });
+    });
+
+    document.querySelectorAll('[data-edit-sub-folder]').forEach(button => {
+      button.addEventListener('click', (e) => {
+        const menu = e.target.closest('.sub-dropdown-menu');
+        if (menu) menu.classList.remove('open');
+        openEditSubFolderModal_(context, button);
+      });
+    });
+
+    document.querySelectorAll('[data-edit-metadata]').forEach(button => {
+      button.addEventListener('click', () => handleArchiveEditMetadata_(button, context));
+    });
+
+    document.querySelectorAll('[data-trash-folder]').forEach(button => {
+      button.addEventListener('click', (e) => {
+        const menu = e.target.closest('.sub-dropdown-menu');
+        if (menu) menu.classList.remove('open');
+        handleArchiveTrashFolder_(button, context, false);
+      });
+    });
+
+    document.querySelectorAll('[data-trash-sub-folder]').forEach(button => {
+      button.addEventListener('click', (e) => {
+        const menu = e.target.closest('.sub-dropdown-menu');
+        if (menu) menu.classList.remove('open');
+        handleArchiveTrashFolder_(button, context, true);
+      });
+    });
+
+    document.querySelectorAll('[data-trash-file]').forEach(button => {
+      button.addEventListener('click', () => handleArchiveTrashFile_(button, context));
+    });
+  }
+</script>

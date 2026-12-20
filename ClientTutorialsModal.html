@@ -1,0 +1,268 @@
+<script>
+  function tutorialPlayerModalHtml() {
+    return `
+      <!-- Player Modal -->
+      <div class="modal-backdrop" id="tutorial-player-modal" style="display: none; z-index: 10000;">
+        <div class="modal-card tutorial-player-modal-card" style="max-width: 860px; width: min(860px, 95vw); max-height: min(90vh, calc(100dvh - 36px)); background: var(--surface); padding: 0; overflow: hidden; border-radius: 12px; display: flex; flex-direction: column;">
+          <div class="modal-header" style="padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 10px; overflow: hidden; padding-right: 12px;">
+              <span style="display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: rgba(59,130,246,0.1); color: var(--accent); flex-shrink: 0;">
+                ${iconSvg('video')}
+              </span>
+              <h3 id="player-modal-title" style="margin: 0; font-size: 15.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">-</h3>
+            </div>
+            <button class="btn icon-btn" id="player-modal-close" type="button" aria-label="Tutup" style="padding: 6px; flex-shrink: 0;">
+              ${iconSvg('x')}
+            </button>
+          </div>
+          <div class="modal-body" style="padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;">
+            <div class="tutorial-video-container" id="player-video-container" style="width: 100%; height: 440px; min-height: 320px; background: #000; display: block; position: relative; overflow: hidden; flex-shrink: 0;">
+              <!-- Iframe or Video Tag Injected Here -->
+            </div>
+            <div class="panel-pad" style="padding: 16px 20px;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+                <div id="player-modal-desc" style="font-size: 13.5px; color: var(--text-muted); line-height: 1.6; white-space: pre-line; flex: 1;"></div>
+                <div id="player-modal-duration" style="font-size: 12px; color: var(--text-muted); white-space: nowrap; font-weight: 600; background: var(--surface-soft); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border);"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function tutorialFormModalHtml() {
+    return `
+      <div class="modal-backdrop" id="tutorial-form-modal" style="display: none; z-index: 10001;">
+        <div class="modal-card tutorial-modal-card">
+          <div class="modal-header" style="padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--surface);">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: rgba(59,130,246,0.1); color: var(--accent);">
+                ${iconSvg('video')}
+              </span>
+              <h3 id="form-modal-heading" style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text);">Tambah Video Tutorial</h3>
+            </div>
+            <button class="btn icon-btn" id="form-modal-close" type="button" aria-label="Tutup">
+              ${iconSvg('x')}
+            </button>
+          </div>
+
+          <form id="tutorial-form" style="display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; margin: 0;">
+            <div class="modal-body tutorial-modal-body">
+              <input type="hidden" id="tutorial-form-id" value="">
+
+              <div class="form-group">
+                <label class="form-label" for="tutorial-form-title" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Judul Video <span class="required-dot" style="color:#ef4444;">*</span></label>
+                <input type="text" id="tutorial-form-title" class="form-control" placeholder="Contoh: Tata Cara Arsipkan Dokumen Surat Masuk" required autocomplete="off">
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="tutorial-form-url" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Link / URL Video <span class="required-dot" style="color:#ef4444;">*</span></label>
+                <input type="text" id="tutorial-form-url" class="form-control" placeholder="Tempel tautan YouTube atau Google Drive di sini..." required autocomplete="off" oninput="try{updateFormPreview(this.value)}catch(e){/* ignore preview error */}">
+                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 5px;">
+                  Mendukung link YouTube, video Google Drive, atau tautan berkas MP4.
+                </div>
+              </div>
+
+              <!-- Live Preview Box -->
+              <div id="tutorial-preview-box" style="display: none; width: 100%; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #000; flex-shrink: 0;">
+                <div style="padding: 8px 14px; background: var(--surface-soft); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text); display: flex; justify-content: space-between; align-items: center;">
+                  <span style="display: inline-flex; align-items: center; gap: 6px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                    <span>Pratinjau Video</span>
+                  </span>
+                  <span id="preview-type-label" style="text-transform: uppercase; font-size: 10.5px; font-weight: 700; background: var(--surface); border: 1px solid var(--border); padding: 2px 8px; border-radius: 4px; color: var(--accent);"></span>
+                </div>
+                <div id="tutorial-preview-player" style="width: 100%; height: 300px; min-height: 260px; background: #000; display: block; position: relative; flex-shrink: 0;"></div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="tutorial-form-duration" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Durasi <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(Opsional)</span></label>
+                <input type="text" id="tutorial-form-duration" class="form-control" placeholder="Contoh: 05:30" autocomplete="off" style="max-width: 180px;">
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="tutorial-form-desc" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Keterangan / Poin Penting <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(Opsional)</span></label>
+                <textarea id="tutorial-form-desc" class="form-control" rows="3" placeholder="Tuliskan ringkasan materi atau petunjuk singkat langkah-langkah di video ini..." style="resize: vertical; min-height: 70px;"></textarea>
+              </div>
+            </div>
+
+            <div class="modal-footer tutorial-modal-footer">
+              <button type="button" class="btn" id="tutorial-form-cancel">Batal</button>
+              <button type="submit" class="btn btn-primary" id="tutorial-form-submit">Simpan Video</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  function clearElChildren_(el) {
+    if (!el) return;
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function openTutorialPlayer(t) {
+    const modal = document.getElementById('tutorial-player-modal');
+    const titleEl = document.getElementById('player-modal-title');
+    const descEl = document.getElementById('player-modal-desc');
+    const durationEl = document.getElementById('player-modal-duration');
+    const container = document.getElementById('player-video-container');
+    if (!modal || !container) return;
+
+    titleEl.textContent = t.title || 'Video Tutorial';
+    descEl.textContent = t.description || 'Tidak ada keterangan tambahan.';
+
+    if (t.duration) {
+      durationEl.textContent = 'Durasi: ' + t.duration;
+      durationEl.style.display = 'block';
+    } else {
+      durationEl.textContent = '';
+      durationEl.style.display = 'none';
+    }
+
+    clearElChildren_(container);
+
+    if (t.embed_type === 'youtube' || (t.embed_url && t.embed_url.includes('youtube'))) {
+      const fr = document.createElement('iframe');
+      fr.src = t.embed_url;
+      fr.style.cssText = 'width:100%;height:100%;border:0;display:block;';
+      fr.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+      fr.setAttribute('allowfullscreen', 'true');
+      container.appendChild(fr);
+    } else if (t.embed_type === 'drive' || (t.embed_url && t.embed_url.includes('drive.google.com'))) {
+      const fr = document.createElement('iframe');
+      fr.src = t.embed_url;
+      fr.style.cssText = 'width:100%;height:100%;border:0;display:block;';
+      fr.setAttribute('allow', 'autoplay');
+      fr.setAttribute('allowfullscreen', 'true');
+      container.appendChild(fr);
+    } else {
+      const vid = document.createElement('video');
+      vid.src = t.embed_url;
+      vid.controls = true;
+      vid.autoplay = true;
+      vid.style.cssText = 'width:100%;height:100%;background:#000;display:block;';
+      container.appendChild(vid);
+    }
+
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+  }
+
+  function closeTutorialPlayer() {
+    const modal = document.getElementById('tutorial-player-modal');
+    clearElChildren_(document.getElementById('player-video-container'));
+    if (modal) modal.style.display = 'none';
+  }
+
+  function openTutorialForm(item) {
+    const modal = document.getElementById('tutorial-form-modal');
+    const heading = document.getElementById('form-modal-heading');
+    const idInput = document.getElementById('tutorial-form-id');
+    const titleInput = document.getElementById('tutorial-form-title');
+    const durationInput = document.getElementById('tutorial-form-duration');
+    const urlInput = document.getElementById('tutorial-form-url');
+    const descInput = document.getElementById('tutorial-form-desc');
+    const submitBtn = document.getElementById('tutorial-form-submit');
+    const previewBox = document.getElementById('tutorial-preview-box');
+    const previewPlayer = document.getElementById('tutorial-preview-player');
+    if (!modal) return;
+
+    if (item) {
+      heading.textContent = 'Ubah Video Tutorial';
+      idInput.value = item.tutorial_id || '';
+      titleInput.value = item.title || '';
+      durationInput.value = item.duration || '';
+      urlInput.value = item.video_url || '';
+      descInput.value = item.description || '';
+      submitBtn.textContent = 'Simpan Perubahan';
+      updateFormPreview(item.video_url);
+    } else {
+      heading.textContent = 'Tambah Video Tutorial';
+      idInput.value = '';
+      titleInput.value = '';
+      durationInput.value = '';
+      urlInput.value = '';
+      descInput.value = '';
+      submitBtn.textContent = 'Simpan Video';
+      if (previewBox) previewBox.style.display = 'none';
+      clearElChildren_(previewPlayer);
+    }
+
+    submitBtn.disabled = false;
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+    if (titleInput) window.setTimeout(() => titleInput.focus(), 50);
+  }
+
+  function closeTutorialForm() {
+    const modal = document.getElementById('tutorial-form-modal');
+    clearElChildren_(document.getElementById('tutorial-preview-player'));
+    if (modal) modal.style.display = 'none';
+  }
+
+  function resolvePreviewEmbed_(url) {
+    const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/i);
+    if (ytMatch) {
+      return { embedType: 'youtube', embedUrl: 'https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0' };
+    }
+    let driveId = '';
+    const fileMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]{25,})/i);
+    const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]{25,})/i);
+    if (fileMatch) {
+      driveId = fileMatch[1];
+    } else if (idMatch) {
+      driveId = idMatch[1];
+    } else if (/drive\.google\.com/i.test(url)) {
+      const genericMatch = url.match(/([a-zA-Z0-9_-]{25,})/);
+      if (genericMatch) driveId = genericMatch[1];
+    } else if (/^[a-zA-Z0-9_-]{25,50}$/.test(url)) {
+      driveId = url;
+    }
+    if (driveId) {
+      return { embedType: 'drive', embedUrl: 'https://drive.google.com/file/d/' + driveId + '/preview' };
+    }
+    return { embedType: 'direct', embedUrl: url };
+  }
+
+  function updateFormPreview(rawUrl) {
+    const previewBox = document.getElementById('tutorial-preview-box');
+    const previewPlayer = document.getElementById('tutorial-preview-player');
+    const typeLabel = document.getElementById('preview-type-label');
+
+    const url = String(rawUrl || '').trim();
+    if (!url) {
+      if (previewBox) previewBox.style.display = 'none';
+      clearElChildren_(previewPlayer);
+      return;
+    }
+
+    const { embedType, embedUrl } = resolvePreviewEmbed_(url);
+    if (typeLabel) {
+      typeLabel.textContent = embedType === 'youtube' ? 'YouTube' : (embedType === 'drive' ? 'Google Drive' : 'Direct Video');
+    }
+    if (previewBox) previewBox.style.display = 'block';
+    if (!previewPlayer) return;
+
+    clearElChildren_(previewPlayer);
+    try {
+      if (embedType === 'youtube' || embedType === 'drive') {
+        const pf = document.createElement('iframe');
+        pf.src = embedUrl;
+        pf.style.cssText = 'width:100%;height:100%;border:0;display:block;';
+        pf.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+        pf.setAttribute('allowfullscreen', 'true');
+        previewPlayer.appendChild(pf);
+      } else {
+        const pv = document.createElement('video');
+        pv.src = embedUrl;
+        pv.controls = true;
+        pv.style.cssText = 'width:100%;height:100%;background:#000;display:block;object-fit:contain;';
+        previewPlayer.appendChild(pv);
+      }
+    } catch (err) {
+      // fallback
+    }
+  }
+</script>

@@ -1,0 +1,173 @@
+<script>
+  function swapSubActivityRows_(btn, direction) {
+    const row = btn.closest('[data-mapping-row]');
+    if (!row) return;
+
+    const targetRow = direction === 'up' ? row.previousElementSibling : row.nextElementSibling;
+    if (!targetRow || !targetRow.matches('[data-mapping-row]')) return;
+
+    const rowInput = row.querySelector('[data-field="sortOrder"]');
+    const targetInput = targetRow.querySelector('[data-field="sortOrder"]');
+    if (rowInput && targetInput) {
+      const v1 = parseInt(rowInput.value, 10) || 0;
+      const v2 = parseInt(targetInput.value, 10) || 0;
+      if (v1 > 0 && v2 > 0) {
+        rowInput.value = v2;
+        targetInput.value = v1;
+      } else if (direction === 'up' && v1 > 1) {
+        rowInput.value = v1 - 1;
+        targetInput.value = v1;
+      } else if (direction === 'down') {
+        rowInput.value = (v1 || 1) + 1;
+        targetInput.value = v1 || 1;
+      }
+    }
+
+    row.style.transition = 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease';
+    targetRow.style.transition = 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease';
+
+    const rowHeight = (row.offsetHeight || 120) + 10;
+    row.style.transform = direction === 'up' ? `translateY(-${rowHeight}px)` : `translateY(${rowHeight}px)`;
+    targetRow.style.transform = direction === 'up' ? `translateY(${rowHeight}px)` : `translateY(-${rowHeight}px)`;
+
+    setTimeout(() => {
+      row.style.transition = '';
+      targetRow.style.transition = '';
+      row.style.transform = '';
+      targetRow.style.transform = '';
+
+      if (direction === 'up') {
+        row.parentNode.insertBefore(row, targetRow);
+      } else {
+        row.parentNode.insertBefore(targetRow, row);
+      }
+
+      if (rowInput) rowInput.dispatchEvent(new Event('input', { bubbles: true }));
+      if (targetInput) targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 180);
+  }
+
+  function highlightSavedSubmappingRows_(savedRowIds) {
+    savedRowIds.forEach(rowId => {
+      const card = document.querySelector(`[data-mapping-row="${rowId}"]`);
+      if (!card) return;
+      card.style.transition = 'none';
+      card.style.borderColor = '#10B981';
+      card.style.background = '#ECFDF5';
+      card.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.25)';
+      setTimeout(() => {
+        card.style.transition = 'border-color 800ms ease, background 800ms ease, box-shadow 800ms ease';
+        card.style.borderColor = 'var(--border)';
+        card.style.background = 'var(--surface)';
+        card.style.boxShadow = 'none';
+      }, 2200);
+    });
+  }
+
+  async function handleSubmappingBatchSave_(saveBtn) {
+    saveSubmappingDraftsToState_();
+    const items = Object.values(state.submappingDrafts || {});
+    if (items.length === 0) return;
+
+    items.forEach(payload => {
+      payload.mappingStatus = (payload.formalArchiveName && payload.targetSheetName) ? 'SIAP' : 'PERLU_REVIEW';
+    });
+
+    let processToast = null;
+    try {
+      saveBtn.disabled = true;
+      saveBtn.textContent = `Menyimpan ${items.length} perubahan...`;
+      const savedRowIds = items.map(p => [p.activityId, p.subActivityId].map(v => String(v || '').replace(/[^a-zA-Z0-9_-]/g, '_')).join('__'));
+      const currentScrollY = window.scrollY;
+
+      if (typeof showProcessToast === 'function') {
+        processToast = showProcessToast(`Menyimpan ${items.length} perubahan sub-kegiatan...`);
+      }
+
+      const res = await api('batchUpdateSubActivityMappings', {
+        year: Number(items[0].year || 2026),
+        items: items
+      });
+
+      state.submappingDrafts = null;
+      state.submappingDraftOrder = null;
+      state.bootstrap = (res && res.bootstrap) ? res.bootstrap : await api('getBootstrap', {});
+
+      renderSettings();
+      window.scrollTo({ top: currentScrollY, behavior: 'instant' });
+      highlightSavedSubmappingRows_(savedRowIds);
+
+      const successMsg = `Berhasil menyimpan ${items.length} pemetaan sub-kegiatan.`;
+      if (processToast && typeof processToast.success === 'function') {
+        processToast.success(successMsg);
+      } else {
+        showToast(successMsg);
+      }
+    } catch (error) {
+      const errText = errorMessage(error);
+      if (processToast && typeof processToast.error === 'function') {
+        processToast.error(errText);
+      } else {
+        showToast(errText);
+      }
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = SUBMAPPING_SAVE_BTN_HTML_;
+    }
+  }
+
+  function bindSubmappingKeyboardShortcut_() {
+    if (window._settingsCtrlSHandler) {
+      window.removeEventListener('keydown', window._settingsCtrlSHandler);
+    }
+    window._settingsCtrlSHandler = function (e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        const currentSaveBtn = document.getElementById('submapping-save-btn');
+        if (currentSaveBtn && !currentSaveBtn.disabled) {
+          currentSaveBtn.click();
+        }
+      }
+    };
+    window.addEventListener('keydown', window._settingsCtrlSHandler);
+  }
+
+  function bindSubActivityMappingSettings() {
+    window.swapSubActivityRows = swapSubActivityRows_;
+    ensureSubmappingFloatingBar_();
+    window.updateSubmappingDirtyTracker = updateSubmappingDirtyTracker_;
+
+    document.querySelectorAll('.mapping-input').forEach(input => {
+      input.addEventListener('input', updateSubmappingDirtyTracker_);
+      input.addEventListener('change', updateSubmappingDirtyTracker_);
+    });
+
+    document.querySelectorAll('[data-mapping-activity]').forEach(button => {
+      button.addEventListener('click', () => {
+        state.mappingActivityId = button.dataset.mappingActivity;
+        renderSettings();
+      });
+    });
+
+    const cancelBtn = document.getElementById('submapping-cancel-btn');
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        state.submappingDrafts = null;
+        state.submappingDraftOrder = null;
+        const currentScrollY = window.scrollY;
+        renderSettings();
+        window.scrollTo({ top: currentScrollY, behavior: 'instant' });
+        showToast('Perubahan dibatalkan. Mengembalikan ke posisi awal.');
+      };
+    }
+
+    const saveBtn = document.getElementById('submapping-save-btn');
+    if (saveBtn) {
+      saveBtn.onclick = () => handleSubmappingBatchSave_(saveBtn);
+      bindSubmappingKeyboardShortcut_();
+      updateSubmappingDirtyTracker_();
+    }
+
+    bindAdoptExistingArchives_();
+  }
+</script>

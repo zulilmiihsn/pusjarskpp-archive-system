@@ -21,7 +21,9 @@ function buildExistingDetailSyncIndex_(listing) {
     if (!rawItemNumber) return;
     try {
       index.byItemNumber[normalizeArchiveItemNumber_(rawItemNumber)] = row;
-    } catch (_) {}
+    } catch (e) {
+      console.warn('Skipped non-numeric archive item number during index build:', rawItemNumber, e);
+    }
   });
   return index;
 }

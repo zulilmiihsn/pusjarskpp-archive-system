@@ -1,0 +1,134 @@
+<script>
+  function bindInactiveRefreshButton_() {
+    document.getElementById('refresh-inactive')?.addEventListener('click', () => {
+      invalidateViewCache('inactive');
+      renderInactiveSubActivities();
+    });
+  }
+
+  async function renderInactiveSubActivities() {
+    const rid = currentRenderId();
+    const year = state.bootstrap && state.bootstrap.settings ? state.bootstrap.settings.currentYear : null;
+    const params = { year: year };
+    const cached = getCachedView('inactive', params);
+
+    if (cached) {
+      setContent(inactivePageHtml(cached.data || []));
+      bindInactiveRefreshButton_();
+      bindInactiveSubActivityActions();
+    } else {
+      showLoading('Memuat arsip nonaktif...');
+    }
+
+    try {
+      const result = await getCachedOrFetch('inactive', params, () => api('getInactiveSubActivities', { year: year }));
+      if (rid !== currentRenderId()) return;
+
+      if (result.source === 'fresh') {
+        setContent(inactivePageHtml(result.data || []));
+        bindInactiveRefreshButton_();
+        bindInactiveSubActivityActions();
+      } else if (result.source === 'stale-revalidated') {
+        const wrap = document.getElementById('inactive-table-wrap');
+        if (wrap) {
+          wrap.innerHTML = inactiveSubActivityTable(result.data || []);
+          bindInactiveSubActivityActions();
+        } else {
+          setContent(inactivePageHtml(result.data || []));
+          bindInactiveRefreshButton_();
+          bindInactiveSubActivityActions();
+        }
+      }
+    } catch (error) {
+      if (rid !== currentRenderId()) return;
+      setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+    }
+  }
+
+  function inactivePageHtml(rows) {
+    return pageCardHtml({
+      title: 'Arsip Nonaktif',
+      subtitle: 'Daftar sub-kegiatan yang telah dinonaktifkan dari ruang kerja.',
+      icon: iconSvg('folderOff'),
+      actions: '<button class="btn" id="refresh-inactive">' + iconSvg('refresh') + 'Segarkan</button>',
+      body: '<div id="inactive-table-wrap">' + inactiveSubActivityTable(rows) + '</div>',
+      extraClass: 'settings-inactive-card'
+    });
+  }
+
+  function inactiveSubActivityTable(rows) {
+    if (!rows.length) return '<div class="empty">Tidak ada sub-kegiatan nonaktif.</div>';
+    return `
+      <div class="overflow-auto settings-audit-table-wrap">
+        <table class="settings-audit-table">
+          <thead>
+            <tr>
+              <th>Kegiatan</th>
+              <th>Sub-kegiatan</th>
+              <th>ID Folder</th>
+              <th>Alasan</th>
+              <th>Waktu</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(row => `
+              <tr>
+                <td>${esc(getActivityName(row.activity_id) || row.activity_id || '-')}</td>
+                <td>${esc(row.sub_activity_name || row.sub_activity_id || '-')}</td>
+                <td><span class="muted small">${esc(row.folder_id || '-')}</span></td>
+                <td>${esc(row.inactive_reason || '-')}</td>
+                <td>${esc(formatDateTime(row.inactive_at || row.updated_at || row.created_at))}</td>
+                <td>
+                  <div class="button-row">
+                    <button class="btn btn-sm" data-restore-sub data-activity-id="${esc(row.activity_id || '')}" data-sub-id="${esc(row.sub_activity_id || '')}">Pulihkan</button>
+                    <button class="btn btn-sm btn-danger" data-purge-sub data-activity-id="${esc(row.activity_id || '')}" data-sub-id="${esc(row.sub_activity_id || '')}">Hapus</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function bindInactiveSubActivityActions() {
+    document.querySelectorAll('[data-restore-sub]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!await showConfirmModal('Pulihkan sub-kegiatan ini ke ruang kerja?')) return;
+        try {
+          button.disabled = true;
+          await api('restoreSubActivity', {
+            year: state.bootstrap.settings.currentYear,
+            activityId: button.dataset.activityId,
+            subActivityId: button.dataset.subId
+          });
+          showToast('Sub-kegiatan dipulihkan.');
+          renderInactiveSubActivities();
+        } catch (error) {
+          showToast(errorMessage(error));
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-purge-sub]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!await showConfirmModal('Hapus permanen baris konfigurasi sub-kegiatan ini? Folder Drive tidak ikut dihapus.')) return;
+        showProcessToast('Menghapus baris konfigurasi...');
+        button.disabled = true;
+        try {
+          await api('purgeSubActivity', {
+            year: state.bootstrap.settings.currentYear,
+            activityId: button.dataset.activityId,
+            subActivityId: button.dataset.subId
+          });
+          showToast('Baris konfigurasi dihapus.');
+          renderInactiveSubActivities();
+        } catch (error) {
+          showToast(errorMessage(error));
+        }
+      });
+    });
+  }
+</script>

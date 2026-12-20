@@ -1,0 +1,183 @@
+<style>
+  /* === Account Modal Form & Password Inputs === */
+  .acc-modal-card { max-width: 480px; overflow: visible; }
+  .acc-modal-bar {
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-mid));
+    flex-shrink: 0;
+  }
+  .acc-modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 18px 22px 0;
+    flex-shrink: 0;
+  }
+  .acc-modal-head-left {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .acc-modal-head-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--accent-light), #DBEAFE);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: 1px solid var(--accent-border);
+  }
+  .acc-modal-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  .acc-modal-sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    font-weight: 400;
+    margin-top: 1px;
+    line-height: 1.4;
+  }
+  .acc-modal-close {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 120ms ease;
+  }
+  .acc-modal-close:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+    border-color: var(--border);
+  }
+  .acc-modal-body {
+    padding: 18px 22px 4px;
+    display: grid;
+    gap: 18px;
+  }
+  .acc-field-group { display: grid; gap: 14px; }
+  .acc-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .acc-field { display: grid; gap: 6px; }
+  .acc-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: 0.005em;
+    line-height: 1.25;
+  }
+  .acc-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .acc-input-icon {
+    position: absolute;
+    left: 12px;
+    color: var(--subtle);
+    pointer-events: none;
+    flex-shrink: 0;
+    transition: color 140ms ease;
+  }
+  .acc-input-wrap:focus-within .acc-input-icon { color: var(--accent-mid); }
+  .acc-input-wrap input {
+    width: 100%;
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius);
+    min-height: 42px;
+    padding: 8px 12px 8px 36px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.5;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .acc-input-wrap input:focus {
+    outline: none;
+    border-color: var(--accent-mid);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.12);
+  }
+  .acc-input-wrap input::placeholder { color: var(--subtle); }
+  .acc-pw-toggle {
+    position: absolute;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--subtle);
+    cursor: pointer;
+    transition: all 120ms ease;
+    flex-shrink: 0;
+  }
+  .acc-pw-toggle:hover { color: var(--muted); background: var(--surface-hover); }
+  .acc-pw-toggle svg { width: 15px; height: 15px; }
+  .acc-modal-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--subtle);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    user-select: none;
+  }
+  .acc-modal-divider::before, .acc-modal-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  #acc-password-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .acc-password-hint {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--subtle);
+    line-height: 1.25;
+  }
+  .acc-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 16px 22px 18px;
+    flex-shrink: 0;
+    border-top: 1px solid var(--line);
+  }
+  .acc-spinner-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.7);
+    animation: accDotBounce 0.6s ease-in-out infinite;
+  }
+  .acc-spinner-dot:nth-child(2) { animation-delay: 0.15s; }
+  .acc-spinner-dot:nth-child(3) { animation-delay: 0.3s; }
+</style>

@@ -72,7 +72,11 @@ function loadResumableSession_(token, totalSize) {
 }
 
 function deleteResumableSession_(token) {
-  try { PropertiesService.getScriptProperties().deleteProperty(RESUMABLE_SESSION_PROPERTY_PREFIX + String(token || '')); } catch (_) {}
+  try {
+    PropertiesService.getScriptProperties().deleteProperty(RESUMABLE_SESSION_PROPERTY_PREFIX + String(token || ''));
+  } catch (e) {
+    console.warn('Failed to delete resumable session property:', e);
+  }
 }
 
 function resumableUploadInit_(name, mimeType, totalSize, folderId) {

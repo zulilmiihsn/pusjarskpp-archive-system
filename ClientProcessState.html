@@ -1,0 +1,268 @@
+<script>
+  function buildInitialDraft_(data) {
+    const activities = data.activities || [];
+    const first = activities[0];
+    const activityId = state.preselectedActivityId || (first ? first.activity_id : '');
+    const activity = activities.find(a => a.activity_id === activityId);
+
+    let subId = state.preselectedSubActivityId;
+    if (!subId && activity && activity.subActivities && activity.subActivities.length) {
+      subId = activity.subActivities[0].sub_activity_id;
+    }
+
+    const sub = activity
+      ? (activity.subActivities || []).find(s => s.sub_activity_id === subId)
+      : null;
+
+    const fields = getFieldsForActivity_(activityId);
+    const metadata = {};
+
+    fields.forEach(f => {
+      let val = f.default_value || '';
+      if (f.field_name === 'no_filing_cabinet') val = typeof formatFilingCabinetLabel_ === 'function' ? formatFilingCabinetLabel_(activity) : (activity && activity.laci_no ? activity.laci_no + '. Laci ' + activity.activity_name : '');
+      if (f.field_name === 'no_laci') val = '';
+      if (f.field_name === 'no_folder') val = '';
+      if (f.field_name === 'kode_klasifikasi') val = (sub ? sub.default_kode_klasifikasi : '') || (typeof getDefaultKodeKlasifikasiForActivity_ === 'function' ? getDefaultKodeKlasifikasiForActivity_(activity && activity.activity_id, sub && sub.sub_activity_name) : '');
+      if (f.field_name === 'no_berkas') val = (sub ? sub.sort_order : '') || '';
+      if (f.field_name === 'nomor_item_arsip') val = '01';
+      if (f.field_name === 'jenis_naskah') val = f.default_value || 'Surat Masuk';
+      if (f.field_name === 'klasifikasi_akses') val = 'Terbuka';
+      metadata[f.field_name] = val;
+    });
+    metadata._nomor_item_arsip_mode = 'AUTO';
+
+    // Preselect folder/breadcrumb hanya sah bila sub terpilih cocok;
+    // preselect kegiatan/sub dikonsumsi sekali saat render pertama,
+    // sedangkan folder/breadcrumb bisa tertinggal dari konteks lama.
+    const preselectMatchesSub = Boolean(state.preselectedSubActivityId && sub &&
+      state.preselectedSubActivityId === sub.sub_activity_id);
+    const breadcrumb = preselectMatchesSub && state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
+      ? state.preselectedFolderBreadcrumb
+      : [activity ? activity.activity_name : '', sub ? sub.sub_activity_name : ''].filter(Boolean);
+
+    return {
+      year: data.settings ? data.settings.currentYear : '',
+      activity: activity || null,
+      subActivity: sub || null,
+      sourceFile: state.selectedFile || { id: '', name: '', url: '' },
+      fields,
+      metadata: {
+        ...metadata,
+        _nomor_item_arsip_mode: 'AUTO'
+      },
+      targetFolderId: (preselectMatchesSub ? state.preselectedTargetFolderId : '') || (sub ? sub.folder_id : ''),
+      targetFolderName: (preselectMatchesSub ? state.preselectedTargetFolderName : '') || (sub ? sub.sub_activity_name : ''),
+      folderBreadcrumb: breadcrumb,
+      targetLocked: Boolean(preselectMatchesSub && state.preselectedTargetFolderId),
+      finalFileName: ''
+    };
+  }
+
+  function updateDraft(keepExistingMetadata) {
+    const activitySelect = document.getElementById('activity-id');
+    const subSelect = document.getElementById('sub-activity-id');
+    const data = state.bootstrap;
+    if (!data) return;
+
+    const activities = data.activities || [];
+    if (!activities.length) return;
+
+    const activityId = activitySelect ? activitySelect.value : (state.preselectedActivityId || activities[0].activity_id);
+    const activity = activities.find(a => a.activity_id === activityId);
+    if (!activity) return;
+
+    let subId = subSelect ? subSelect.value : state.preselectedSubActivityId;
+    if (!subId && activity.subActivities && activity.subActivities.length) subId = activity.subActivities[0].sub_activity_id;
+    const sub = (activity.subActivities || []).find(s => s.sub_activity_id === subId);
+    if (!sub) return;
+
+    const fields = getFieldsForActivity_(activityId);
+    const oldMetadata = state.draft ? state.draft.metadata : {};
+    const newMetadata = {};
+
+    fields.forEach(f => {
+      const key = f.field_name;
+      if (keepExistingMetadata && oldMetadata[key] !== undefined && oldMetadata[key] !== '') {
+        newMetadata[key] = oldMetadata[key];
+      } else {
+        let val = f.default_value || '';
+        if (key === 'no_filing_cabinet') {
+          val = activity.laci_no + '. Laci ' + activity.activity_name;
+          if (activity.laci_folder_id) {
+            newMetadata['_no_filing_cabinet_url'] = 'https:\/\/drive.google.com/drive/folders/' + activity.laci_folder_id;
+            newMetadata['_no_filing_cabinet_path'] = val;
+          }
+        }
+        if (key === 'no_laci') {
+          val = sub.sub_activity_name || '';
+          if (sub.folder_id) {
+            newMetadata['_no_laci_url'] = 'https:\/\/drive.google.com/drive/folders/' + sub.folder_id;
+            newMetadata['_no_laci_path'] = val;
+          }
+        }
+        if (key === 'no_folder') {
+          val = '01';
+        }
+        if (key === 'no_berkas') val = sub.sort_order || '';
+        if (key === 'kode_klasifikasi') val = (sub ? sub.default_kode_klasifikasi : '') || (typeof getDefaultKodeKlasifikasiForActivity_ === 'function' ? getDefaultKodeKlasifikasiForActivity_(activity && activity.activity_id, sub && sub.sub_activity_name) : '');
+        if (key === 'nomor_item_arsip') val = '01';
+        if (key === 'jenis_naskah') val = 'Surat Masuk';
+        if (key === 'klasifikasi_akses') val = 'Terbuka';
+        newMetadata[key] = val;
+      }
+    });
+
+    if (keepExistingMetadata && state.draft) {
+      state.draft.activity = activity;
+      state.draft.subActivity = sub;
+      state.draft.fields = fields;
+      state.draft.metadata = newMetadata;
+      // Folder terkunci hanya berlaku selama sub terpilih cocok dengannya.
+      // Ganti konteks manual ke sub lain harus membuka kunci + breadcrumb.
+      if (!state.draft.targetLocked || (sub.folder_id && sub.folder_id !== state.draft.targetFolderId)) {
+        state.draft.targetFolderId = sub.folder_id || '';
+        state.draft.targetFolderName = sub.sub_activity_name || '';
+        state.draft.folderBreadcrumb = [activity.activity_name, sub.sub_activity_name].filter(Boolean);
+        state.draft.targetLocked = false;
+        state.preselectedTargetFolderId = '';
+        state.preselectedTargetFolderName = '';
+        state.preselectedFolderBreadcrumb = state.draft.folderBreadcrumb.slice();
+      }
+    } else {
+      const preselectMatchesSub = Boolean(state.preselectedSubActivityId && sub &&
+        state.preselectedSubActivityId === sub.sub_activity_id);
+      const breadcrumb = preselectMatchesSub && state.preselectedFolderBreadcrumb && state.preselectedFolderBreadcrumb.length
+        ? state.preselectedFolderBreadcrumb
+        : [activity.activity_name, sub.sub_activity_name].filter(Boolean);
+
+      state.draft = {
+        year: data.settings ? data.settings.currentYear : '',
+        activity,
+        subActivity: sub,
+        sourceFile: state.selectedFile || { id: '', name: '', url: '' },
+        fields,
+        metadata: newMetadata,
+        targetFolderId: (preselectMatchesSub ? state.preselectedTargetFolderId : '') || sub.folder_id || '',
+        targetFolderName: (preselectMatchesSub ? state.preselectedTargetFolderName : '') || sub.sub_activity_name || '',
+        folderBreadcrumb: breadcrumb,
+        targetLocked: Boolean(preselectMatchesSub && state.preselectedTargetFolderId),
+        finalFileName: ''
+      };
+    }
+
+    state.draft.metadata.lokasi_simpan = getCategoryLocation(state.draft);
+    fillNomorSuratFromSourceName_(false);
+    updateFileName();
+  }
+
+  let _metadataDefaultsRequestId = 0;
+
+  async function applyArchiveMetadataDefaults_() {
+    if (!state.draft || !state.draft.activity || !state.draft.subActivity || state.editMode) return;
+    const requestId = ++_metadataDefaultsRequestId;
+    const activity = state.draft.activity;
+    const subActivity = state.draft.subActivity;
+    const activityId = activity.activity_id;
+    const subActivityId = subActivity.sub_activity_id;
+    const year = state.draft.year || (state.bootstrap.settings && state.bootstrap.settings.currentYear) || '';
+    const requestContextKey = typeof buildArchiveContextKey_ === 'function'
+      ? buildArchiveContextKey_(year, activity, subActivity)
+      : '';
+
+    const numInput = document.querySelector(`[data-field="nomor_item_arsip"]`);
+    const numSpinner = document.getElementById('spinner-nomor_item_arsip');
+    const btnRefresh = document.getElementById('btn-refresh-nomor_item_arsip');
+    if (numInput) numInput.disabled = true;
+    if (numSpinner) numSpinner.style.display = 'inline-block';
+    if (btnRefresh) btnRefresh.style.pointerEvents = 'none';
+    if (btnRefresh) btnRefresh.style.opacity = '0.5';
+
+    try {
+      const result = await api('getArchiveMetadataDefaults', {
+        year,
+        activityId,
+        subActivityId
+      });
+      if (requestId !== _metadataDefaultsRequestId) return;
+      if (result && result.archiveContextKey && requestContextKey && result.archiveContextKey !== requestContextKey) return;
+      if (!state.draft || !state.draft.activity || !state.draft.subActivity) return;
+      if (state.draft.activity.activity_id !== activityId || state.draft.subActivity.sub_activity_id !== subActivityId) return;
+
+      const defaults = result && result.metadata ? result.metadata : {};
+      let changed = false;
+      ['no_filing_cabinet', 'no_laci', 'no_folder'].forEach(key => {
+        const nextValue = defaults[key];
+        if (!nextValue) return;
+        const current = state.draft.metadata ? state.draft.metadata[key] : '';
+        if (current !== nextValue) {
+          state.draft.metadata[key] = nextValue;
+          changed = true;
+          const input = document.querySelector(`[data-field="${key}"]`);
+          if (input && document.activeElement !== input) {
+            input.value = nextValue;
+          }
+        }
+      });
+      const currentItem = state.draft && state.draft.metadata && state.draft.metadata.nomor_item_arsip;
+      if (defaults.next_item_number && (!currentItem || currentItem === '01')) {
+        const nextNum = defaults.next_item_number.toString().padStart(2, '0');
+        if (state.draft.metadata.nomor_item_arsip !== nextNum) {
+          state.draft.metadata.nomor_item_arsip = nextNum;
+          state.draft.metadata._nomor_item_arsip_mode = 'AUTO';
+          changed = true;
+          const itemInput = document.querySelector(`[data-field="nomor_item_arsip"]`);
+          if (itemInput && document.activeElement !== itemInput) {
+            itemInput.value = nextNum;
+          }
+        }
+      }
+
+      if (changed) {
+        state.draft.metadata.lokasi_simpan = getCategoryLocation(state.draft);
+        const locInput = document.querySelector('[data-field="lokasi_simpan"]');
+        if (locInput) locInput.value = state.draft.metadata.lokasi_simpan;
+
+        updateFileName();
+        saveProcessStateToLocal();
+      }
+    } catch (error) {
+      console.warn('Gagal memuat default lokasi arsip: ' + (error.message || error));
+    } finally {
+      if (requestId === _metadataDefaultsRequestId) {
+        if (numInput) numInput.disabled = false;
+        if (numSpinner) numSpinner.style.display = 'none';
+        if (btnRefresh) btnRefresh.style.pointerEvents = 'auto';
+        if (btnRefresh) btnRefresh.style.opacity = '1';
+      }
+    }
+  }
+
+  function reconcileRestoredDraftContext_(draft, bootstrapData) {
+    if (!draft || !bootstrapData) return draft;
+    const activities = bootstrapData.activities || [];
+    const actId = draft.activity ? draft.activity.activity_id : '';
+    const activeActivity = activities.find(a => a.activity_id === actId);
+    if (!activeActivity) return draft;
+    draft.activity = activeActivity;
+    const subId = draft.subActivity ? draft.subActivity.sub_activity_id : '';
+    const activeSub = (activeActivity.subActivities || []).find(s => s.sub_activity_id === subId);
+    if (activeSub) draft.subActivity = activeSub;
+    return draft;
+  }
+
+  function buildArchiveContextMetadata_(activity, subActivity, fields) {
+    const metadata = {};
+    const contextDefaults = typeof buildArchiveLocationMetadata_ === 'function'
+      ? buildArchiveLocationMetadata_(activity, subActivity)
+      : {};
+    Object.keys(contextDefaults).forEach(key => { delete metadata[key]; });
+    Object.assign(metadata, contextDefaults);
+    if (subActivity && subActivity.default_kode_klasifikasi) {
+      metadata.kode_klasifikasi = subActivity.default_kode_klasifikasi;
+    }
+    metadata.nomor_item_arsip = '01';
+    metadata.jenis_naskah = 'Surat Masuk';
+    metadata.klasifikasi_akses = 'Terbuka';
+    return metadata;
+  }
+</script>

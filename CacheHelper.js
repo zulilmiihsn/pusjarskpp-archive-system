@@ -140,7 +140,9 @@ const CacheHelper = {
           cache.removeAll(keys);
           return;
         }
-      } catch (e) {}
+      } catch (e) {
+        console.warn('CacheHelper.remove manifest parse skipped:', e);
+      }
     }
     cache.remove(key);
   }

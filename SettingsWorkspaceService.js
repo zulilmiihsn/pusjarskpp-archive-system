@@ -9,7 +9,12 @@ const SettingsWorkspaceImpl_ = {
     // Trash config spreadsheet
     const configId = settings.configSpreadsheetId;
     if (configId) {
-      try { DriveApp.getFileById(cleanId_(configId)).setTrashed(true); removed++; } catch (e) {}
+      try {
+        DriveApp.getFileById(cleanId_(configId)).setTrashed(true);
+        removed++;
+      } catch (e) {
+        console.warn('resetWorkspace: failed to trash config spreadsheet:', e);
+      }
     }
 
     // Trash activity spreadsheets
@@ -18,11 +23,18 @@ const SettingsWorkspaceImpl_ = {
       if (config && config.activities) {
         config.activities.forEach(function (a) {
           if (a.spreadsheet_file_id) {
-            try { DriveApp.getFileById(cleanId_(a.spreadsheet_file_id)).setTrashed(true); removed++; } catch (e) {}
+            try {
+              DriveApp.getFileById(cleanId_(a.spreadsheet_file_id)).setTrashed(true);
+              removed++;
+            } catch (e) {
+              console.warn('resetWorkspace: failed to trash activity spreadsheet:', e);
+            }
           }
         });
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn('resetWorkspace: failed to load activity config:', e);
+    }
 
     // Clear all workspace settings
     ConfigService.saveSettings({

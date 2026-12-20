@@ -1,0 +1,284 @@
+<script>
+  function templateCategoryManagerModalHtml(data) {
+    const categories = getRealTemplateCategories(data);
+    return `
+      <div id="tpl-cat-modal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card template-modal-card">
+          <div class="modal-header">
+            <h3 class="section-title">Atur Kategori Template</h3>
+            <button class="btn icon-btn" id="tpl-cat-close" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div id="tpl-cat-list" class="cat-list">
+              ${categories.length ? categories.map(function (category) {
+                return catRowHtml(category);
+              }).join('') : '<div class="cat-empty muted">Belum ada kategori. Tambahkan kategori pertama untuk mulai merapikan template.</div>'}
+            </div>
+            <div class="button-row justify-end">
+              <button class="btn btn-primary" id="tpl-cat-add-btn" type="button">Tambah Kategori</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function templateCategoryFormModalHtml() {
+    return `
+      <div id="tpl-cat-form-modal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card template-modal-card template-color-modal-card">
+          <div class="modal-header">
+            <h3 class="section-title" id="tpl-cat-form-title">Kategori Baru</h3>
+            <button class="btn icon-btn" id="tpl-cat-form-close" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div class="form-grid">
+              <div class="form-field full">
+                <label for="tpl-cat-form-name">Nama Kategori</label>
+                <input id="tpl-cat-form-name" type="text" autocomplete="off" placeholder="Contoh: Undangan, SK, Berita Acara">
+              </div>
+              <div class="form-field full">
+                <label>Warna Kategori</label>
+                <div class="template-color-picker" id="tpl-cat-color-picker">
+                  ${TEMPLATE_CATEGORY_COLORS.map(function (color) {
+                    return templateColorOptionHtml(color);
+                  }).join('')}
+                </div>
+                <input id="tpl-cat-form-color" type="hidden" value="${DEFAULT_TEMPLATE_CATEGORY_COLOR}">
+              </div>
+              <div class="form-field full">
+                <label>Pratinjau</label>
+                <div id="tpl-cat-form-preview"></div>
+              </div>
+            </div>
+            <div class="button-row mt-20 justify-end">
+              <button class="btn" id="tpl-cat-form-cancel" type="button">Batal</button>
+              <button class="btn btn-primary" id="tpl-cat-form-submit" type="button">Simpan Kategori</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openCategoryManager() {
+    const modal = document.getElementById('tpl-cat-modal');
+    if (modal) { modal.classList.remove('is-closing'); modal.style.display = 'grid'; }
+  }
+
+  function closeCategoryManager() {
+    const modal = document.getElementById('tpl-cat-modal');
+    if (modal) hideElementAnimated(modal);
+  }
+
+  function bindCatManagerEvents(categories) {
+    const modal = document.getElementById('tpl-cat-modal');
+    if (!modal) return;
+
+    document.getElementById('tpl-cat-close').onclick = closeCategoryManager;
+    modal.onclick = function (event) { if (event.target === modal) closeCategoryManager(); };
+
+    document.getElementById('tpl-cat-add-btn')?.addEventListener('click', function () {
+      closeCategoryManager();
+      openCategoryFormModal(null, 'manager');
+    });
+
+    document.querySelectorAll('.cat-rename-btn').forEach(function (button) {
+      button.addEventListener('click', function () {
+        const category = categories.find(function (item) { return item.id === button.dataset.categoryId; });
+        closeCategoryManager();
+        if (category) openCategoryFormModal(category, 'manager');
+      });
+    });
+
+    document.querySelectorAll('.cat-delete-btn').forEach(function (button) {
+      button.addEventListener('click', async function () {
+        const categoryName = button.dataset.categoryName;
+        if (!await showConfirmModal('Hapus folder kategori "' + categoryName + '" ke Tempat Sampah? Berkas di dalamnya ikut ke Tempat Sampah.')) return;
+        button.disabled = true;
+        showProcessToast('Menghapus kategori "' + categoryName + '"...');
+        try {
+          await api('deleteTemplateCategory', { categoryId: button.dataset.categoryId });
+          showToast('Kategori "' + categoryName + '" dipindahkan ke Tempat Sampah.');
+          await reloadTpl('manager');
+        } catch (err) {
+          showToast('Gagal: ' + (err.message || String(err)));
+        }
+      });
+    });
+  }
+
+  function openCategoryFormModal(category, returnTarget) {
+    const modal = document.getElementById('tpl-cat-form-modal');
+    if (!modal) return;
+
+    modal.dataset.returnTarget = returnTarget || '';
+    modal.dataset.editCategoryId = category ? category.id : '';
+
+    document.getElementById('tpl-cat-form-title').textContent = category ? 'Edit Kategori' : 'Kategori Baru';
+    document.getElementById('tpl-cat-form-name').value = category ? category.name : '';
+    document.getElementById('tpl-cat-form-color').value = category ? normalizeTemplateCategoryColor(category.color) : DEFAULT_TEMPLATE_CATEGORY_COLOR;
+
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+    syncTemplateColorPickerState();
+    updateCategoryFormPreview();
+    window.setTimeout(function () {
+      document.getElementById('tpl-cat-form-name').focus();
+    }, 30);
+  }
+
+  function closeCategoryFormModal() {
+    const modal = document.getElementById('tpl-cat-form-modal');
+    if (modal) hideElementAnimated(modal);
+  }
+
+  function syncTemplateColorPickerState() {
+    const activeColor = document.getElementById('tpl-cat-form-color')?.value || DEFAULT_TEMPLATE_CATEGORY_COLOR;
+    document.querySelectorAll('.template-color-option').forEach(function (option) {
+      option.classList.toggle('active', option.dataset.templateColor === activeColor);
+    });
+  }
+
+  function updateCategoryFormPreview() {
+    const name = document.getElementById('tpl-cat-form-name')?.value.trim() || 'Nama Kategori';
+    const color = document.getElementById('tpl-cat-form-color')?.value || DEFAULT_TEMPLATE_CATEGORY_COLOR;
+    const preview = document.getElementById('tpl-cat-form-preview');
+    if (!preview) return;
+    preview.innerHTML = `
+      <div class="template-preview-card" style="${cachedBuildTemplateThemeStyle(color, 'default')}">
+        <div class="template-preview-copy">
+          <span class="template-preview-badge">${esc(colorLabelByHex_(color))}</span>
+          <strong>${esc(name)}</strong>
+          <span>Pratinjau blok kategori yang akan tampil di halaman Template Item.</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindCategoryFormEvents() {
+    const modal = document.getElementById('tpl-cat-form-modal');
+    if (!modal) return;
+
+    document.getElementById('tpl-cat-form-close').onclick = closeCategoryFormModal;
+    document.getElementById('tpl-cat-form-cancel').onclick = closeCategoryFormModal;
+    modal.onclick = function (event) { if (event.target === modal) closeCategoryFormModal(); };
+
+    document.getElementById('tpl-cat-form-name')?.addEventListener('input', updateCategoryFormPreview);
+    document.querySelectorAll('.template-color-option').forEach(function (option) {
+      option.addEventListener('click', function () {
+        document.getElementById('tpl-cat-form-color').value = option.dataset.templateColor;
+        syncTemplateColorPickerState();
+        updateCategoryFormPreview();
+      });
+    });
+
+    document.getElementById('tpl-cat-form-submit')?.addEventListener('click', async function () {
+      const submit = this;
+      const name = document.getElementById('tpl-cat-form-name').value.trim();
+      const color = document.getElementById('tpl-cat-form-color').value;
+      const categoryId = modal.dataset.editCategoryId || '';
+      const returnTarget = modal.dataset.returnTarget || '';
+
+      if (!name) {
+        showToast('Nama kategori wajib diisi.');
+        return;
+      }
+
+      closeCategoryFormModal();
+      const pt = showProcessToast(categoryId ? 'Menyimpan perubahan...' : 'Menambahkan kategori...');
+
+      if (categoryId) {
+        const titleEl = document.querySelector(`.tall-card-template-cat[data-template-cat-id="${categoryId}"] .tall-card-title`);
+        if (titleEl) titleEl.textContent = name;
+      }
+
+      submit.disabled = true;
+      try {
+        let result;
+        if (categoryId) {
+          result = await api('renameTemplateCategory', {
+            categoryId: categoryId,
+            name: name,
+            color: color
+          });
+          pt.success('Kategori diperbarui.');
+        } else {
+          result = await api('saveTemplateCategory', {
+            year: getCurrentYear(),
+            name: name,
+            color: color
+          });
+          pt.success('Kategori baru ditambahkan.');
+        }
+        await reloadTpl(returnTarget === 'upload' ? ('upload:' + (result.id || '')) : returnTarget);
+      } catch (error) {
+        pt.error('Gagal menyimpan kategori: ' + (errorMessage(error)));
+        if (categoryId) renderTemplates(true);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  }
+
+  function openFileRenameModal(fileId, currentName) {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = '<div class="modal-card" style="max-width:440px;">'
+      + '<div class="modal-header">'
+      + '<h3 class="section-title">Ganti Nama Berkas</h3>'
+      + '<button class="btn icon-btn" id="tpl-rename-close">x</button>'
+      + '</div>'
+      + '<div class="panel-pad">'
+      + '<div class="form-field">'
+      + '<label for="tpl-rename-input">Nama baru</label>'
+      + '<input id="tpl-rename-input" type="text" value="' + esc(currentName) + '" autocomplete="off">'
+      + '</div>'
+      + '<div class="button-row mt-20 justify-end">'
+      + '<button class="btn" id="tpl-rename-cancel">Batal</button>'
+      + '<button class="btn btn-primary" id="tpl-rename-submit">Simpan</button>'
+      + '</div>'
+      + '</div>'
+      + '</div>';
+    backdrop.id = 'tpl-rename-backdrop';
+    document.body.appendChild(backdrop);
+
+    const input = document.getElementById('tpl-rename-input');
+    const submit = document.getElementById('tpl-rename-submit');
+    const close = function () { backdrop.remove(); };
+    document.getElementById('tpl-rename-close').onclick = close;
+    document.getElementById('tpl-rename-cancel').onclick = close;
+    backdrop.onclick = function (event) { if (event.target === backdrop) close(); };
+    submit.onclick = async function () {
+      const newName = input.value.trim();
+      if (!newName) {
+        showToast('Nama wajib diisi.');
+        return;
+      }
+      const pt = showProcessToast('Menyimpan perubahan...');
+
+      close();
+      const rowBtn = document.querySelector(`.rename-template-btn[data-file-id="${fileId}"]`);
+      if (rowBtn) {
+        const row = rowBtn.closest('.file-list-card');
+        if (row) {
+          const nameEl = row.querySelector('strong');
+          if (nameEl) nameEl.textContent = newName;
+        }
+      }
+
+      submit.disabled = true;
+      try {
+        await api('renameDriveItem', { itemId: fileId, name: newName, type: 'file' });
+        pt.success('Nama berkas diubah.');
+        await reloadTpl(null, true);
+      } catch (e) {
+        pt.error('Gagal: ' + (e.message || String(e)));
+        renderTemplates(true);
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    window.setTimeout(function () { input.focus(); }, 50);
+  }
+</script>

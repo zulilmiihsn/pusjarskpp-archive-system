@@ -1,0 +1,197 @@
+<script>
+  let activePersistentToast = null;
+
+  function showToast(message, isPersistent) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+
+    const isProcess = !!isPersistent;
+
+    // Replace the active persistent toast if it exists
+    if (activePersistentToast && activePersistentToast.parentNode) {
+      removeToast(activePersistentToast);
+      activePersistentToast = null;
+    }
+
+    const toast = document.createElement('div');
+    toast.className = 'toast visible';
+    toast.style.display = 'flex';
+    toast.style.alignItems = 'center';
+    toast.style.justifyContent = 'space-between';
+    toast.style.gap = '12px';
+
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    textSpan.style.lineHeight = '1.5';
+    textSpan.style.flex = '1';
+    textSpan.style.wordBreak = 'break-word';
+    toast.appendChild(textSpan);
+
+    if (isProcess) {
+      toast.classList.add('is-persistent');
+      activePersistentToast = toast;
+    } else {
+      window.setTimeout(function () {
+        removeToast(toast);
+      }, 4000);
+    }
+
+    container.appendChild(toast);
+    return toast;
+  }
+
+  function removeToast(toast) {
+    if (!toast) return;
+    // Terima controller showProcessToast ({toast, success, error, hide}) maupun
+    // elemen toast langsung. Banyak pemanggil meneruskan controller; tanpa unwrap
+    // ini, toast.classList undefined dan melempar TypeError setelah operasi sukses.
+    if (!toast.classList && toast.toast) toast = toast.toast;
+    if (!toast || !toast.classList) return;
+    toast.classList.remove('visible');
+    if (toast === activePersistentToast) {
+      activePersistentToast = null;
+    }
+    window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 200);
+  }
+
+  function showProcessToast(message) {
+    const toast = showToast(message, true);
+    return {
+      toast: toast,
+      success: function (successMsg) {
+        removeToast(toast);
+        if (successMsg) showToast(successMsg, false);
+      },
+      error: function (errorMsg) {
+        removeToast(toast);
+        if (errorMsg) showToast(errorMsg, false);
+      },
+      hide: function () {
+        removeToast(toast);
+      }
+    };
+  }
+
+  /**
+   * Toast dengan progress step-by-step.
+   * @param {number} totalSteps - Jumlah total langkah
+   * @param {string} initialLabel - Label langkah pertama
+   * @returns {{advance: Function, complete: Function, error: Function, hide: Function}}
+   */
+  function showSteppedProcessToast(totalSteps, initialLabel) {
+    const container = document.getElementById('toast-container');
+    if (!container) return null;
+
+    if (activePersistentToast && activePersistentToast.parentNode) {
+      removeToast(activePersistentToast);
+      activePersistentToast = null;
+    }
+
+    const toast = document.createElement('div');
+    toast.className = 'toast toast-stepped visible';
+    toast.style.display = 'block';
+
+    // Persentase + label row
+    const headerRow = document.createElement('div');
+    headerRow.className = 'toast-stepped-header';
+
+    const pctCounter = document.createElement('span');
+    pctCounter.className = 'toast-step-counter';
+    pctCounter.textContent = '0%';
+
+    const stepLabel = document.createElement('span');
+    stepLabel.className = 'toast-step-label';
+    stepLabel.textContent = initialLabel;
+
+    headerRow.appendChild(pctCounter);
+    headerRow.appendChild(stepLabel);
+
+    // Progress bar
+    const progressTrack = document.createElement('div');
+    progressTrack.className = 'toast-progress-track';
+
+    const progressFill = document.createElement('div');
+    progressFill.className = 'toast-progress-fill';
+    progressFill.style.width = '0%';
+
+    progressTrack.appendChild(progressFill);
+
+    toast.appendChild(headerRow);
+    toast.appendChild(progressTrack);
+
+    toast.classList.add('is-persistent');
+    activePersistentToast = toast;
+    container.appendChild(toast);
+
+    // --- Simulasi progress persen yang merayap halus ---
+    // Tiap langkah punya batas lunak (langkah ke-n menuju ~n/steps), tapi disisakan
+    // sedikit ruang biar complete() yang menutup ke 100%. Bar terus bergerak (tidak
+    // lompat kaku per-step) dan melambat saat mendekati batas tiap langkah.
+    const steps = Math.max(1, totalSteps || 1);
+    let stepIndex = 1;
+    let displayPct = 0;
+    let done = false;
+    // Langkah awal naik cepat sampai ~70%; langkah TERAKHIR (tulis spreadsheet,
+    // bagian yang lama) merayap pelan dari situ menuju ~99% supaya tidak kesan macet.
+    function capFor(idx) {
+      if (idx >= steps) return 99;
+      return Math.round((idx / steps) * 70);
+    }
+    let capPct = capFor(stepIndex);
+
+    function render() {
+      progressFill.style.width = displayPct.toFixed(1) + '%';
+      pctCounter.textContent = Math.round(displayPct) + '%';
+    }
+
+    let timer = window.setInterval(function () {
+      if (done || displayPct >= capPct) return;
+      const isFinal = stepIndex >= steps;
+      const factor = isFinal ? 0.018 : 0.08; // langkah terakhir merayap lebih pelan
+      const floor = isFinal ? 0.08 : 0.25;
+      let delta = (capPct - displayPct) * factor;
+      if (delta < floor) delta = floor; // tetap merayap, jangan macet
+      displayPct += delta;
+      if (displayPct > capPct) displayPct = capPct;
+      render();
+    }, 80);
+
+    function stopTimer() { if (timer) { window.clearInterval(timer); timer = null; } }
+
+    render();
+
+    return {
+      toast: toast,
+      advance: function (label) {
+        stepIndex++;
+        if (stepIndex > steps) stepIndex = steps;
+        capPct = capFor(stepIndex);
+        if (label) stepLabel.textContent = label;
+      },
+      complete: function (successMsg) {
+        done = true;
+        stopTimer();
+        displayPct = 100;
+        progressFill.style.width = '100%';
+        progressFill.classList.add('toast-progress-complete');
+        pctCounter.textContent = '100%';
+        stepLabel.textContent = successMsg || 'Selesai';
+        // Tampilkan hasil di toast progress ini lalu fade — tanpa memunculkan
+        // toast kedua (biar notif selesai tidak dobel).
+        window.setTimeout(function () { removeToast(toast); }, 1600);
+      },
+      error: function (errorMsg) {
+        done = true;
+        stopTimer();
+        progressFill.classList.add('toast-progress-error');
+        removeToast(toast);
+        if (errorMsg) showToast(errorMsg, false);
+      },
+      hide: function () {
+        done = true;
+        stopTimer();
+        removeToast(toast);
+      }
+    };
+  }
+</script>

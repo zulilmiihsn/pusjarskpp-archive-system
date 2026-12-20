@@ -1,0 +1,211 @@
+<script>
+  const CATEGORY_HINTS = {
+    kepemimpinan: {
+      no_berkas: { hint: 'Contoh: 01/LKG-PK/2026' },
+      kode_klasifikasi: { hint: 'Contoh: PD.07.1' },
+      uraian_informasi_item: { hint: 'Isi: Jenis Diklat, Angkatan, Tahun. Contoh: Berkas Kurikulum, Daftar Hadir, dan Evaluasi Kelulusan PKA Angkatan 1 Tahun 2026' },
+      no_filing_cabinet: { hint: 'FC-01' },
+      no_laci: { hint: '1 (Laci Kepemimpinan)' },
+      no_folder: { hint: 'Folder 1 (Pelatihan Kepemimpinan)' },
+      klasifikasi_akses: { hint: 'Terbatas / Rahasia' },
+      ket: { hint: 'Baik / Lengkap / Digital' }
+    },
+    latsar_cpns: {
+      no_berkas: { hint: 'Contoh: 02/LKG-LATSAR/2026' },
+      kode_klasifikasi: { hint: 'Contoh: PD.07.1' },
+      uraian_informasi_item: { hint: 'Cantumkan Angkatan & Instansi. Contoh: Berkas Kelengkapan Administrasi dan Evaluasi Akademik Latsar CPNS Angkatan III Tahun 2026' },
+      no_filing_cabinet: { hint: 'FC-01' },
+      no_laci: { hint: '2 (Laci Latsar CPNS)' },
+      no_folder: { hint: 'Folder 2 (Latsar CPNS)' },
+      klasifikasi_akses: { hint: 'Terbatas' },
+      ket: { hint: 'Lengkap / Ada dokumen digital di Awan' }
+    },
+    teknis: {
+      no_berkas: { hint: 'Contoh: 03/LKG-TEKNIS/2026' },
+      kode_klasifikasi: { hint: 'Contoh: PD.07.1' },
+      uraian_informasi_item: { hint: 'Sebutkan Nama Program Spesifik. Contoh: Berkas Pelaksanaan Coaching bagi ASN Tahun 2026' },
+      no_filing_cabinet: { hint: 'FC-02' },
+      no_laci: { hint: '3 (Laci Teknis)' },
+      no_folder: { hint: 'Folder 3 (Pelatihan Teknis dan Lainnya)' },
+      klasifikasi_akses: { hint: 'Terbuka' },
+      ket: { hint: 'Berkas aktif' }
+    },
+    lain_lain: {
+      no_berkas: { hint: 'Contoh: 04/LKG-LAIN/2026' },
+      kode_klasifikasi: { hint: 'Contoh: PD.07.1' },
+      uraian_informasi_item: { hint: 'Sebutkan Nama Kegiatan Pendukung. Contoh: Data Nominatif Jabatan Fungsional Tahun 2026' },
+      no_filing_cabinet: { hint: 'FC-02' },
+      no_laci: { hint: '4 (Laci Lain-lain)' },
+      no_folder: { hint: 'Folder 4 (Lain-lain)' },
+      klasifikasi_akses: { hint: 'Terbuka / Internal' },
+      ket: { hint: 'Arsip Statis / Dinamis Aktif' }
+    }
+  };
+
+  function getCategoryHint(categoryId, fieldName) {
+    const hints = CATEGORY_HINTS[categoryId] || {};
+    const entry = hints[fieldName];
+    return entry ? entry.hint : '';
+  }
+
+  function getCategoryLocation(draft) {
+    if (!draft) return '';
+    const breadcrumb = Array.isArray(draft.folderBreadcrumb) && draft.folderBreadcrumb.length
+      ? [...draft.folderBreadcrumb]
+      : [
+        draft.activity ? (draft.activity.activity_name || draft.activity.nama_kegiatan || draft.activity.activity_id) : '',
+        draft.subActivity ? (draft.subActivity.sub_activity_name || draft.subActivity.nama_sub_kegiatan || draft.subActivity.sub_activity_id) : ''
+      ].filter(Boolean);
+
+    const target = draft.targetFolderName;
+    if (target && breadcrumb[breadcrumb.length - 1] !== target) {
+      breadcrumb.push(target);
+    }
+
+    const unique = [];
+    breadcrumb.forEach(p => {
+      if (unique[unique.length - 1] !== p) unique.push(p);
+    });
+
+    return unique.join(' / ');
+  }
+
+  function extractNomorSuratFromText_(text) {
+    const value = String(text || '');
+    const patterns = [
+      /(?:No\.?|Nomor)\s*[:.]?\s*([A-Z0-9][A-Z0-9./\-\s]+\/\d{4})/i,
+      /\b([A-Z]-?\d+[A-Z0-9./\-\s]+\/\d{4})\b/i,
+      /\b(\d+\/[A-Z0-9.\/\-]+\/\d{4})\b/i
+    ];
+    for (let i = 0; i < patterns.length; i++) {
+      const match = value.match(patterns[i]);
+      if (match) return match[1].replace(/\s+/g, ' ').trim();
+    }
+    return '';
+  }
+
+  function fillNomorSuratFromSourceName_(force) {
+    if (!state.draft || !state.draft.metadata) return;
+    const current = String(state.draft.metadata.nomor_surat || '').trim();
+    if (current && !force) return;
+    const sourceName = state.draft.sourceFile && state.draft.sourceFile.name ? state.draft.sourceFile.name : '';
+    const parsed = extractNomorSuratFromText_(sourceName);
+    if (!parsed) return;
+    state.draft.metadata.nomor_surat = parsed;
+    const input = document.getElementById('meta-nomor_surat');
+    if (input) input.value = parsed;
+    updateFileName();
+  }
+
+  let _fileNameTimer = null;
+  async function updateFileName() {
+    if (!state.draft) return '';
+    const sourceName = (state.draft.sourceFile && state.draft.sourceFile.name) || '';
+    if (_fileNameTimer) clearTimeout(_fileNameTimer);
+    _fileNameTimer = setTimeout(async () => {
+      try {
+        state.draft.finalFileName = await getFinalFileName(state.draft.metadata, sourceName);
+      } catch (e) {
+        console.warn('Gagal menyusun nama berkas akhir:', e);
+        state.draft.finalFileName = sourceName || 'dokumen.pdf';
+      }
+      const previewEl = document.getElementById('final-name-preview');
+      if (previewEl) {
+        previewEl.innerText = state.draft.finalFileName;
+
+        // Auto-scroll marquee logic
+        previewEl.classList.remove('is-marquee');
+        previewEl.style.removeProperty('--scroll-amount');
+        previewEl.style.removeProperty('--scroll-duration');
+
+        // Request animation frame gives DOM time to render the new innerText width
+        requestAnimationFrame(function () {
+          const parent = previewEl.parentElement;
+          if (parent && previewEl.scrollWidth > parent.clientWidth) {
+            const scrollAmount = previewEl.scrollWidth - parent.clientWidth + 16;
+            previewEl.style.setProperty('--scroll-amount', '-' + scrollAmount + 'px');
+
+            // Hitung durasi berdasarkan panjang geser (speed: ~35px per detik, min 5 detik)
+            const duration = Math.max(5, scrollAmount / 35);
+            previewEl.style.setProperty('--scroll-duration', duration.toFixed(1) + 's');
+
+            previewEl.classList.add('is-marquee');
+          }
+        });
+      }
+      saveProcessStateToLocal();
+    }, 200);
+    return state.draft.finalFileName;
+  }
+
+  function showFieldError_(fieldName, message) {
+    const field = document.querySelector('[data-field="' + fieldName + '"]');
+    if (!field) return;
+    field.classList.add('field-error');
+    const existing = field.parentElement.querySelector('.field-error-msg');
+    if (message) {
+      if (existing) existing.textContent = message;
+      else {
+        const msg = document.createElement('div');
+        msg.className = 'field-error-msg';
+        msg.textContent = message;
+        field.parentElement.appendChild(msg);
+      }
+    }
+  }
+
+  function clearFieldError_(fieldName) {
+    const field = document.querySelector('[data-field="' + fieldName + '"]');
+    if (!field) return;
+    field.classList.remove('field-error');
+    const msg = field.parentElement.querySelector('.field-error-msg');
+    if (msg) msg.remove();
+  }
+
+  function clearAllFieldErrors_() {
+    document.querySelectorAll('.field-error').forEach(function (el) { el.classList.remove('field-error'); });
+    document.querySelectorAll('.field-error-msg').forEach(function (el) { el.remove(); });
+  }
+
+  function validateFieldOnBlur_(fieldName, currentValue) {
+    if (!state.draft || !state.draft.activity || !state.draft.subActivity) return;
+    const val = String(currentValue || '').trim();
+    if (!val) { clearFieldError_(fieldName); return; }
+
+    clearFieldError_(fieldName);
+
+    const input = document.querySelector('[data-field="' + fieldName + '"]');
+    const spinner = document.getElementById('spinner-' + fieldName);
+    if (input) input.disabled = true;
+    if (spinner) spinner.style.display = 'inline-block';
+
+    api('validateArchiveFields', {
+      year: state.draft.year,
+      activityId: state.draft.activity.activity_id,
+      subActivityId: state.draft.subActivity.sub_activity_id,
+      nomor_item_arsip: fieldName === 'nomor_item_arsip' ? val : ''
+    }).then(function (result) {
+      if (input) input.disabled = false;
+      if (spinner) spinner.style.display = 'none';
+      if (!state.draft) return;
+      if (!result || result.valid) {
+        clearFieldError_(fieldName);
+      } else {
+        const match = result.errors && result.errors.find(function (e) { return e.field === fieldName; });
+        if (match) showFieldError_(fieldName, match.message);
+      }
+    }).catch(function (err) {
+      if (input) input.disabled = false;
+      if (spinner) spinner.style.display = 'none';
+      console.warn('Validasi field dilewati karena kesalahan jaringan:', err);
+    });
+  }
+
+  function collectMetadata() {
+    const metadata = Object.assign({}, state.draft && state.draft.metadata ? state.draft.metadata : {});
+    document.querySelectorAll('[data-field]').forEach(input => {
+      metadata[input.dataset.field] = input.value;
+    });
+    return metadata;
+  }
+</script>

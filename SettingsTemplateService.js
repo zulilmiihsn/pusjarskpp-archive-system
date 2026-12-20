@@ -12,7 +12,9 @@ const SettingsTemplateImpl_ = {
         const parsed = JSON.parse(cached);
         if (parsed && parsed.categories) return parsed;
       }
-    } catch (_) {}
+    } catch (e) {
+      console.warn('Template cache read failed:', e);
+    }
     const driveData = DriveService.listTemplatesByCategory(year);
     const categoryMetaRows = ConfigRepository.getTemplateCategories();
     const catMetaById = {};
@@ -38,7 +40,9 @@ const SettingsTemplateImpl_ = {
       if (serialized.length < 95000) {
         CacheService.getScriptCache().put(cacheKey, serialized, 600);
       }
-    } catch (_) {}
+    } catch (e) {
+      console.warn('Template cache write failed:', e);
+    }
     return result;
   },
 

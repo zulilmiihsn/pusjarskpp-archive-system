@@ -1,0 +1,215 @@
+<script>
+  function templateEmptyStateHtml() {
+    return `
+      <div class="empty-state-container">
+        <div class="empty-state-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+        </div>
+        <h3>Belum Ada Templat Item</h3>
+        <p>Buat kategori lebih dulu atau langsung unggah berkas agar tim punya referensi dokumen yang siap dipakai ulang.</p>
+        ${state.currentUser.role === 'admin' ? '<div class="button-row mt-16 justify-center"><button class="btn btn-primary" id="tpl-upload-btn-empty">Unggah Templat</button><button class="btn" id="tpl-add-category-empty">Tambah Kategori</button></div>' : ''}
+      </div>
+    `;
+  }
+
+  function templateCategoryCardHtml(category, isActive) {
+    const themeStyle = cachedBuildTemplateThemeStyle(
+      category.color,
+      category.kind === 'uncategorized' ? 'neutral' : 'default'
+    );
+    const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+    const desc = category.fileCount
+      ? category.fileCount + ' template'
+      : '0 template';
+
+    return `
+      <div class="tall-card tall-card-template-cat${isActive ? ' is-active' : ''}" data-template-cat-id="${esc(category.id)}" data-template-cat-kind="${esc(category.kind)}" role="button" tabindex="0" aria-label="Buka kategori ${esc(category.name)}" style="${themeStyle}">
+        <div class="tall-card-bg"></div>
+        <div class="tall-card-top">
+          <div class="tall-card-header-row">
+            <span class="tall-card-badge">${esc(String(category.fileCount || 0))}</span>
+          </div>
+          ${category.kind === 'category' && state.currentUser.role === 'admin' ? `
+            <div class="tall-card-actions-top">
+              <div class="dropdown-container">
+                <button class="sub-action-btn" data-action="toggle-dropdown" aria-label="Opsi Kategori">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
+                </button>
+                <div class="sub-dropdown-menu">
+                  <button class="sub-dropdown-item template-cat-edit-btn" data-category-id="${esc(category.id)}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                    Edit Kategori
+                  </button>
+                  <button class="sub-dropdown-item sub-dropdown-danger template-cat-delete-btn" data-category-id="${esc(category.id)}" data-category-name="${esc(category.name)}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                    Hapus Kategori
+                  </button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="tall-card-middle">
+          <div class="tall-card-icon">${icon}</div>
+          <h3 class="tall-card-title">${esc(category.name)}</h3>
+          <div class="tall-card-desc">${esc(desc)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function templateCategoryAddCardHtml() {
+    return `
+      <div class="tall-card tall-card-add" id="tpl-add-category-card" role="button" tabindex="0" aria-label="Tambah kategori template baru">
+        <div class="tall-card-add-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </div>
+        <span>Tambah Kategori</span>
+      </div>
+    `;
+  }
+
+  function templateSectionsHtml(sections, total, hideHeader) {
+    if (!sections.length && !total) {
+      return templateEmptyStateHtml();
+    }
+
+    if (!sections.length) {
+      return '<div class="empty">Kategori ini belum memiliki berkas templat.</div>';
+    }
+
+    return sections.map(function (section) {
+      return templateSectionHtml(section, hideHeader);
+    }).join('');
+  }
+
+  function templateSectionHtml(section, hideHeader) {
+    return `
+      <div style="margin-top: 12px;">
+        ${!hideHeader ? `
+          <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.18);">
+            <h3 class="section-title" style="font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
+              <span class="template-section-color-dot" style="background:${esc(section.color)};"></span>
+              ${esc(section.name)}
+            </h3>
+            <span class="small muted" style="font-size: 12px;">${esc(String(section.files.length))} berkas</span>
+          </div>
+        ` : ''}
+        <div class="template-grid">
+          ${section.files.map(function (file) {
+            return fileCardHtml(file);
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function catRowHtml(category) {
+    return `
+      <div class="cat-row" data-category-id="${esc(category.id)}">
+        <div class="cat-row-main">
+          <span class="template-category-color-dot template-category-color-dot-lg" style="background:${esc(category.color)};"></span>
+          <div class="cat-row-copy">
+            <span class="cat-row-name">${esc(category.name)}</span>
+            <span class="cat-row-meta">${esc(colorLabelByHex_(category.color))} | ${esc(String(category.fileCount || 0))} berkas</span>
+          </div>
+        </div>
+        <div class="cat-row-actions">
+          <button class="cat-rename-btn" data-category-id="${esc(category.id)}" title="Edit kategori ${esc(category.name)}" aria-label="Edit kategori ${esc(category.name)}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+            </svg>
+          </button>
+          <button class="cat-delete-btn" data-category-id="${esc(category.id)}" data-category-name="${esc(category.name)}" title="Hapus kategori ${esc(category.name)}" aria-label="Hapus kategori ${esc(category.name)}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18"></path>
+              <path d="M8 6V4h8v2"></path>
+              <path d="M19 6l-1 14H6L5 6"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function fileCardHtml(file) {
+    const ext = file.name.match(/\.[a-z0-9]+$/i);
+    const label = ext ? ext[0].toUpperCase().replace('.', '') : 'FILE';
+    const typeClass = label === 'PDF' ? 'pdf' : label === 'DOC' ? 'doc' : label === 'DOCX' ? 'docx' : 'generic';
+    const displayName = ext ? file.name.slice(0, -ext[0].length) : file.name;
+
+    return '<div class="file-list-card flc-' + typeClass + '" data-file-url="' + esc(file.url) + '">'
+      + '<div class="flc-icon">'
+      + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>'
+      + '</div>'
+      + '<div class="flc-body">'
+      + '<h3 class="flc-title" title="' + esc(displayName) + '">' + esc(displayName) + '</h3>'
+      + '<div class="flc-meta">' + (file.size ? (file.size / 1024).toFixed(1) + ' KB' : '') + ' &bull; ' + esc(label) + '</div>'
+      + '</div>'
+      + '<div class="flc-actions">'
+      + '<a class="flc-action-btn" href="' + esc(file.url) + '" target="_blank" title="Buka berkas di tab baru"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>'
+      + '<a class="flc-action-btn flc-action-btn-primary" href="' + esc(file.downloadUrl || file.url) + '" target="_blank" title="Unduh berkas"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></a>'
+      + (state.currentUser.role === 'admin' ?
+        '<button class="flc-action-btn rename-template-btn" data-file-id="' + esc(file.id) + '" data-file-name="' + esc(file.name) + '" title="Ganti Nama Berkas"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg></button>'
+        + '<button class="flc-action-btn flc-action-btn-danger delete-template-btn" data-file-id="' + esc(file.id) + '" data-file-name="' + esc(file.name) + '" title="Hapus Berkas"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>'
+        : '')
+      + '</div>'
+      + '</div>';
+  }
+
+  function templateColorOptionHtml(color) {
+    return `
+      <button class="template-color-option${color.hex === DEFAULT_TEMPLATE_CATEGORY_COLOR ? ' active' : ''}" data-template-color="${esc(color.hex)}" type="button" aria-label="Pilih warna ${esc(color.name)}">
+        <span class="template-color-swatch" style="background:${esc(color.hex)};"></span>
+        <span class="template-color-name">${esc(color.name)}</span>
+      </button>
+    `;
+  }
+
+  function bindTemplateFileActions() {
+    document.querySelectorAll('.file-list-card').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('.flc-actions')) return;
+        window.open(this.dataset.fileUrl, '_blank');
+      });
+    });
+
+    document.querySelectorAll('.rename-template-btn').forEach(function (button) {
+      button.addEventListener('click', function () {
+        openFileRenameModal(this.dataset.fileId, this.dataset.fileName);
+      });
+    });
+
+    document.querySelectorAll('.delete-template-btn').forEach(function (button) {
+      button.addEventListener('click', async function () {
+        const fileId = this.dataset.fileId;
+        const fileName = this.dataset.fileName;
+        if (!await showConfirmModal('Hapus templat "' + fileName + '" ke Tempat Sampah Google Drive?')) return;
+        button.disabled = true;
+        const pt = showProcessToast('Menghapus templat...');
+
+        const row = button.closest('.file-list-card');
+        if (row) row.style.display = 'none';
+
+        try {
+          await api('deleteTemplate', { fileId: fileId });
+          pt.success('Templat dihapus.');
+          await reloadTpl();
+        } catch (e) {
+          if (row) row.style.display = '';
+          pt.error('Gagal hapus: ' + (e.message || String(e)));
+          button.disabled = false;
+        }
+      });
+    });
+  }
+</script>

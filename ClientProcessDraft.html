@@ -1,0 +1,246 @@
+<script>
+  function getProcessStateKey() {
+    const year = (typeof getCurrentYear === 'function' && getCurrentYear())
+      || (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear)
+      || 'default_year';
+    const folderId = state.draft ? state.draft.targetFolderId : state.preselectedTargetFolderId;
+    const isLocked = state.draft ? state.draft.targetLocked : Boolean(state.preselectedTargetFolderId);
+    if (isLocked && folderId) {
+      return 'portal_arsip_' + year + '_process_state_folder_' + folderId;
+    }
+    return 'portal_arsip_' + year + '_process_state_general';
+  }
+
+  function saveProcessStateToLocal() {
+    try {
+      if (!state.draft || !state.draft.activity) return;
+
+      // Auto-save hanya aktif jika ada dokumen yang sudah dipilih atau diunggah
+      const sourceFile = state.draft.sourceFile;
+      const hasValidFile = sourceFile && (sourceFile.id || sourceFile.name);
+
+      if (!hasValidFile) {
+        return;
+      }
+
+      state.draftPrompted = true;
+
+      const inputState = {
+        activityId: (document.getElementById('activity-id') || {}).value || '',
+        subActivityId: (document.getElementById('sub-activity-id') || {}).value || '',
+        targetFolderId: state.draft ? state.draft.targetFolderId || '' : '',
+        targetFolderName: state.draft ? state.draft.targetFolderName || '' : '',
+        folderBreadcrumb: state.draft && state.draft.folderBreadcrumb ? state.draft.folderBreadcrumb : []
+      };
+      const clone = JSON.parse(JSON.stringify(state.draft));
+
+      if (clone.sourceFile) {
+        clone.sourceFile.isJustUploaded = false;
+      }
+
+      if (clone.metadata) {
+        Object.keys(clone.metadata).forEach(k => {
+          clone.metadata[k] = String(clone.metadata[k] || '').replace(/[\\:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
+        });
+      }
+      localStorage.setItem(getProcessStateKey(), JSON.stringify({ draft: clone, inputState }));
+    } catch (e) { console.error('Gagal menyimpan draf lokal:', e); }
+  }
+
+  function clearProcessStateFromLocal() {
+    try { localStorage.removeItem(getProcessStateKey()); } catch (err) { console.warn('localStorage remove failed:', err); }
+  }
+
+  function restoreProcessStateFromLocal() {
+    try {
+      const key = getProcessStateKey();
+      const saved = JSON.parse(localStorage.getItem(key) || '{}');
+      if (saved.draft) {
+        const d = saved.draft;
+        if (d && d.activity && d.subActivity && Array.isArray(d.fields) && d.metadata) {
+          state.draft = reconcileRestoredDraftContext_(d, state.bootstrap);
+          if (!state.draft.sourceFile) state.draft.sourceFile = { id: '', name: '', url: '' };
+          state.draft.sourceFile.isJustUploaded = false;
+        } else {
+          localStorage.removeItem(key);
+        }
+      }
+      if (saved.inputState) {
+        const s = saved.inputState;
+        if (s.activityId) state.preselectedActivityId = s.activityId;
+        if (s.subActivityId) state.preselectedSubActivityId = s.subActivityId;
+        if (s.targetFolderId) state.preselectedTargetFolderId = s.targetFolderId;
+        if (s.targetFolderName) state.preselectedTargetFolderName = s.targetFolderName;
+        if (s.folderBreadcrumb) state.preselectedFolderBreadcrumb = s.folderBreadcrumb;
+      }
+    } catch (e) {
+      console.error('Gagal memulihkan draf lokal:', e);
+      try { localStorage.removeItem(getProcessStateKey()); } catch (cleanupErr) { console.warn('Gagal membersihkan draf lokal rusak:', cleanupErr); }
+    }
+  }
+
+  async function handleSaveDraft() {
+    const saveBtn = document.getElementById('save-draft-btn');
+    const finalBtn = document.getElementById('finalize-archive');
+    let saveDraftToast = null;
+    try {
+      if (!state.draft) { showToast('Error: Form belum siap.'); return; }
+      state.draft.metadata = collectMetadata();
+
+      if (saveBtn) {
+        saveBtn.classList.add('is-loading');
+        saveBtn.disabled = true;
+      }
+      if (finalBtn) {
+        finalBtn.disabled = true;
+      }
+
+      // Tunggu unggahan latar yang masih berjalan supaya tidak mengunggah ulang
+      // (file dobel di Drive) atau menyimpan draf tanpa fileId.
+      if (_pendingUpload) {
+        const savePendingToast = showProcessToast('Menyelesaikan unggahan berkas...', true);
+        try { await _pendingUpload; } catch (e) { console.warn('Pending upload gagal sebelum simpan draf:', e); }
+        if (savePendingToast) removeToast(savePendingToast);
+      }
+
+      let sourceFileId = state.draft.sourceFile ? state.draft.sourceFile.id : '';
+      const fileInput = document.getElementById('source-file');
+
+      if (fileInput && fileInput.files && fileInput.files[0] && !sourceFileId) {
+        const id = await uploadAndGetId(fileInput);
+        if (id === null) {
+          if (saveBtn) {
+            saveBtn.classList.remove('is-loading');
+            saveBtn.disabled = false;
+          }
+          if (finalBtn) {
+            finalBtn.disabled = false;
+          }
+          return;
+        }
+        if (id) {
+          sourceFileId = id;
+          state.draft.sourceFile = { id, name: fileInput.files[0].name };
+          saveProcessStateToLocal();
+        }
+      }
+
+      saveDraftToast = showProcessToast('Menyimpan draf ke server...', true);
+      await api('saveDraftToLog', {
+        year: state.draft.year,
+        activityId: state.draft.activity ? state.draft.activity.activity_id : '',
+        subActivityId: state.draft.subActivity ? state.draft.subActivity.sub_activity_id : '',
+        draftState: JSON.stringify(state.draft)
+      });
+
+      state.draft = null;
+      clearProcessStateFromLocal();
+      invalidateHistory_();
+      setView('history');
+      if (saveDraftToast) removeToast(saveDraftToast);
+      showToast('Draf berhasil disimpan ke riwayat.');
+    } catch (error) {
+      if (saveDraftToast) removeToast(saveDraftToast);
+      showToast(errorMessage(error));
+      if (saveBtn) {
+        saveBtn.classList.remove('is-loading');
+        saveBtn.disabled = false;
+      }
+      if (finalBtn) {
+        finalBtn.disabled = false;
+      }
+    }
+  }
+
+  function loadInboxQueue() {
+    const container = document.getElementById('inbox-queue-container');
+    if (!container) return;
+
+    const allHistory = state.bootstrap.history || [];
+    const drafts = allHistory.filter(h => String(h.status || '').toUpperCase() === STATUS_ENUM.DRAFT);
+
+    const activityFilter = state.preselectedActivityId;
+    const filtered = activityFilter
+      ? drafts.filter(d => d.activity_id === activityFilter)
+      : drafts;
+
+    if (!filtered.length) {
+      container.style.display = 'none';
+      return;
+    }
+
+    const listHtml = filtered.map(d => {
+      const dt = formatDateTime(d.created_at);
+      const activityName = getActivityName(d.activity_id) || d.activity_id;
+      const subName = getSubActivityName(d.activity_id, d.sub_activity_id) || d.sub_activity_id;
+      const fileName = d.final_file_name || '-';
+      return `
+        <div class="inbox-item">
+          <div class="inbox-item-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+          </div>
+          <div class="inbox-item-content">
+            <div class="inbox-item-title" title="${esc(fileName)}">${esc(fileName)}</div>
+            <div class="inbox-item-meta">${esc(activityName)} &bull; ${esc(subName)} &bull; ${dt}</div>
+          </div>
+          <div class="inbox-item-actions">
+            <button class="btn btn-outline btn-sm resume-draft-from-queue-btn" data-row='${esc(encodeURIComponent(JSON.stringify(d)))}'>Lanjutkan</button>
+            <button class="btn btn-sm btn-danger delete-draft-from-queue-btn" data-row='${esc(encodeURIComponent(JSON.stringify(d)))}'>Hapus</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const title = activityFilter
+      ? 'Draf Tersimpan (' + esc(getActivityName(activityFilter)) + ')'
+      : 'Semua Draf Tersimpan';
+
+    container.innerHTML = '<div class="process-card-header"><div class="process-card-step" style="background:var(--warn);">i</div><div class="process-card-title">' + title + '</div></div>'
+      + '<div class="inbox-list-scroll">' + listHtml + '</div>';
+
+    container.querySelectorAll('.resume-draft-from-queue-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        try {
+          const row = JSON.parse(decodeURIComponent(btn.dataset.row));
+          if (row.metadata_json) {
+            state.draft = JSON.parse(row.metadata_json);
+            showProcessToast('Melanjutkan draf...');
+            renderProcess();
+          } else {
+            showToast('Data draf kosong.');
+          }
+        } catch (e) {
+          showToast('Gagal memuat draf: ' + e.message);
+        }
+      });
+    });
+
+    container.querySelectorAll('.delete-draft-from-queue-btn').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!await showConfirmModal('Hapus draf ini selamanya?')) return;
+        const row = JSON.parse(decodeURIComponent(button.dataset.row));
+        button.disabled = true;
+        const delDraftToast = showProcessToast('Menghapus draf...', true);
+        try {
+          await api('deleteDraft', { archiveId: row.archive_id, year: row.year });
+          if (state.bootstrap && state.bootstrap.history) {
+            state.bootstrap.history = state.bootstrap.history.filter(item => item.archive_id !== row.archive_id);
+            state.bootstrap.historyMeta = null;
+          }
+          if (delDraftToast) removeToast(delDraftToast);
+          showToast('Draf berhasil dihapus.');
+          loadInboxQueue();
+        } catch (e) {
+          if (delDraftToast) removeToast(delDraftToast);
+          showToast('Gagal menghapus draf: ' + (e.message || String(e)));
+          button.disabled = false;
+        }
+      });
+    });
+  }
+</script>

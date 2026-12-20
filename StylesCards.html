@@ -1,0 +1,274 @@
+<style>
+  /* === Tall Portrait Cards & Glassmorphism Themes === */
+  .tall-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    text-align: center;
+    padding: 26px 20px;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+    overflow: hidden;
+    box-shadow: 0 8px 30px rgba(var(--tc-primary-rgb), 0.08), inset 0 1px 1.5px rgba(255, 255, 255, 0.7);
+    transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 220ms ease, border-color 220ms ease;
+    min-height: 400px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0.45) 100%);
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    color: var(--text);
+  }
+  .tall-card-bg {
+    position: absolute;
+    inset: 0;
+    background-size: contain;
+    background-position: center bottom;
+    background-repeat: no-repeat;
+    opacity: 0.15;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: inherit;
+  }
+  .tall-card-kepemimpinan {
+    --tc-primary: var(--color-kepemimpinan-border);
+    --tc-primary-rgb: var(--color-kepemimpinan-rgb);
+    --tc-text-dark: var(--color-kepemimpinan-text);
+    background: linear-gradient(135deg, var(--color-kepemimpinan-start) 0%, var(--color-kepemimpinan-end) 100%);
+    border: 1.5px solid var(--color-kepemimpinan-border);
+    --tc-border: var(--color-kepemimpinan-border);
+  }
+  .tall-card-latsar_cpns {
+    --tc-primary: var(--color-latsar-border);
+    --tc-primary-rgb: var(--color-latsar-rgb);
+    --tc-text-dark: var(--color-latsar-text);
+    background: linear-gradient(135deg, var(--color-latsar-start) 0%, var(--color-latsar-end) 100%);
+    border: 1.5px solid var(--color-latsar-border);
+    --tc-border: var(--color-latsar-cpns-border);
+  }
+  .tall-card-teknis {
+    --tc-primary: var(--color-teknis-border);
+    --tc-primary-rgb: var(--color-teknis-rgb);
+    --tc-text-dark: var(--color-teknis-text);
+    background: linear-gradient(135deg, var(--color-teknis-start) 0%, var(--color-teknis-end) 100%);
+    border: 1.5px solid var(--color-teknis-border);
+    --tc-border: var(--color-teknis-border);
+  }
+  .tall-card-lain_lain {
+    --tc-primary: var(--color-lain-border);
+    --tc-primary-rgb: var(--color-lain-rgb);
+    --tc-text-dark: var(--color-lain-text);
+    background: linear-gradient(135deg, var(--color-lain-start) 0%, var(--color-lain-end) 100%);
+    border: 1.5px solid var(--color-lain-border);
+    --tc-border: var(--color-lain-lain-border);
+  }
+  .panel.tall-card-kepemimpinan, .panel.tall-card-latsar_cpns, .panel.tall-card-teknis, .panel.tall-card-lain_lain {
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .tall-card:where(:not([class*="-kepemimpinan"]):not([class*="-latsar_cpns"]):not([class*="-teknis"]):not([class*="-lain_lain"])) {
+    --tc-primary: #2563EB;
+    --tc-primary-rgb: 37, 99, 235;
+    --tc-text-dark: #1E3A8A;
+    background: linear-gradient(135deg, #60A5FA 0%, #3B82F6 100%);
+    border: 1.5px solid #2563EB;
+  }
+  .tall-card:hover {
+    box-shadow: 0 16px 40px rgba(var(--tc-primary-rgb), 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+    transform: translateY(-6px) scale(1.02);
+    border-color: rgba(var(--tc-primary-rgb), 0.75);
+  }
+  .tall-card:active { transform: translateY(-1px) scale(0.985); }
+  .tall-card:has(.sub-dropdown-menu.open), .tall-card.dropdown-open { z-index: 10; overflow: visible; }
+  .tall-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40%;
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .tall-card::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -150%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.25) 50%, rgba(255, 255, 255, 0) 100%);
+    transform: skewX(-25deg);
+    transition: left 750ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .tall-card:hover::after { left: 150%; }
+  .tall-card-top {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 3;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .tall-card-top > .tall-card-actions-top {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: auto;
+    z-index: 10;
+  }
+  .tall-card-header-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+  }
+  .tall-card-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    letter-spacing: 0.04em;
+    background: rgba(var(--tc-primary-rgb), 0.2);
+    color: var(--tc-text-dark);
+    text-transform: uppercase;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  }
+  .tall-card-metadata {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--tc-text-dark);
+    opacity: 0.75;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .tall-card-middle {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    z-index: 2;
+    flex: 1;
+    justify-content: center;
+    padding: 14px 0;
+  }
+  .tall-card-icon {
+    width: 72px;
+    height: 72px;
+    border-radius: 999px;
+    background: rgba(var(--tc-primary-rgb), 0.22);
+    color: var(--tc-primary);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.25), 0 4px 10px rgba(var(--tc-primary-rgb), 0.12);
+    border: 1.5px solid rgba(var(--tc-primary-rgb), 0.4);
+    transition: transform 300ms ease;
+  }
+  .tall-card:hover .tall-card-icon { transform: scale(1.1) rotate(2deg); }
+  .tall-card-icon svg { width: 32px; height: 32px; }
+  .tall-card-title {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--tc-text-dark, var(--text));
+    line-height: 1.3;
+    width: 100%;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 4px;
+  }
+  .tall-card-desc {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--tc-text-dark, var(--muted));
+    opacity: 0.85;
+    line-height: 1.45;
+    width: 100%;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 6px;
+  }
+  .tall-card-bottom {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    z-index: 2;
+    flex-shrink: 0;
+    margin-top: auto;
+  }
+  .tall-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    z-index: 3;
+  }
+  .tall-card-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 16px;
+    border-radius: var(--radius-md);
+    background: rgba(var(--tc-primary-rgb), 0.15);
+    border: 1.5px solid rgba(var(--tc-primary-rgb), 0.35);
+    font-weight: 700;
+    font-size: 13.5px;
+    color: var(--tc-text-dark);
+    transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+    cursor: pointer;
+  }
+  .tall-card:hover .tall-card-btn {
+    background: rgba(var(--tc-primary-rgb), 0.22);
+    border-color: rgba(var(--tc-primary-rgb), 0.5);
+    box-shadow: 0 2px 8px rgba(var(--tc-primary-rgb), 0.08);
+  }
+  .tall-card-btn svg { transition: transform 200ms ease; }
+  .tall-card:hover .tall-card-btn svg { transform: translateX(3px); }
+  .tall-card-add {
+    --tc-primary-rgb: 148, 163, 184;
+    --tc-primary: #94A3B8;
+    background: rgba(255, 255, 255, 0.7);
+    border: 1.5px dashed rgba(var(--tc-primary-rgb), 0.4);
+    color: var(--tc-primary);
+    justify-content: center;
+    align-items: center;
+    min-height: 400px;
+    box-shadow: none;
+  }
+  .tall-card-add:hover {
+    background: rgba(var(--tc-primary-rgb), 0.08);
+    border-color: var(--tc-primary);
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-sm);
+  }
+  .tall-card-add-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 999px;
+    background: rgba(var(--tc-primary-rgb), 0.1);
+    display: grid;
+    place-items: center;
+    margin-bottom: 12px;
+  }
+  .tall-card-add span { font-size: 14.5px; font-weight: 700; }
+</style>

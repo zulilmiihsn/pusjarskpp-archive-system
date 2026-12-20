@@ -1,0 +1,263 @@
+<script>
+  function settingsForm(settings) {
+    const busy = state.workspaceInitLoading;
+    const isWorkspaceConnected = settings.workspaceRootFolderId && settings.configSpreadsheetId;
+
+    return `
+      <!-- Card 1: Konfigurasi Folder Induk -->
+      <div class="settings-section-card">
+        <div class="settings-section-header">
+          <h3 class="settings-section-title">
+            ${iconSvg('folder')}
+            Konfigurasi Folder Induk
+          </h3>
+          <p class="settings-section-subtitle">Tentukan lokasi folder utama penyimpanan arsip digital Anda di Google Drive.</p>
+        </div>
+
+        <div class="form-grid" id="settings-root-form" style="margin-bottom: 20px;">
+          <!-- Folder Workspace Card -->
+          <div class="form-field">
+            <label for="workspace-root-id">Folder Ruang Kerja Utama</label>
+            <input id="workspace-root-id" type="hidden" value="${esc(settings.workspaceRootFolderId || '')}">
+            <div class="settings-folder-picker-card ${busy ? 'disabled' : ''}" style="${busy ? 'opacity:0.6; pointer-events:none;' : ''}" data-folder-picker data-target-input="workspace-root-id" data-title="Pilih Folder Ruang Kerja">
+              <div class="settings-folder-info">
+                <div class="settings-folder-icon">${iconSvg('folder')}</div>
+                <div class="settings-folder-details">
+                  <div class="settings-folder-label">Induk Ruang Kerja</div>
+                  <div class="settings-folder-name" data-folder-label-for="workspace-root-id">
+                    ${settings.workspaceRootFolderId ? 'Folder tersimpan' : 'Pilih Folder Google Drive'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Folder Konfigurasi Card -->
+          <div class="form-field">
+            <label for="config-folder-id">Folder Konfigurasi Sistem</label>
+            <input id="config-folder-id" type="hidden" value="${esc(settings.configFolderId || '')}">
+            <div class="settings-folder-picker-card ${busy ? 'disabled' : ''}" style="${busy ? 'opacity:0.6; pointer-events:none;' : ''}" data-folder-picker data-target-input="config-folder-id" data-title="Pilih Folder Konfigurasi">
+              <div class="settings-folder-info">
+                <div class="settings-folder-icon" style="color: var(--warn); background: rgba(217, 119, 6, 0.1);">${iconSvg('folder')}</div>
+                <div class="settings-folder-details">
+                  <div class="settings-folder-label">Folder Konfigurasi</div>
+                  <div class="settings-folder-name" data-folder-label-for="config-folder-id">
+                    ${settings.configFolderId ? 'Folder kustom tersimpan' : 'Bawaan (00. Sistem Portal di direktori utama)'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-start;">
+          <button class="btn btn-primary ${busy ? 'is-loading' : ''}" id="init-workspace" ${busy ? 'disabled' : ''}>
+            ${iconSvg('link')}
+            ${busy ? 'Menghubungkan...' : 'Simpan & Hubungkan Ruang Kerja'}
+          </button>
+        </div>
+      </div>
+
+      <!-- Card 2: Manajemen Tahun Kerja -->
+      <div class="settings-section-card">
+        <div class="settings-section-header">
+          <h3 class="settings-section-title">
+            ${iconSvg('calendar')}
+            Manajemen Tahun Kerja
+          </h3>
+          <p class="settings-section-subtitle">Kelola tahun kerja aktif dan inisialisasi struktur arsip baru di Google Drive.</p>
+        </div>
+
+        ${isWorkspaceConnected
+          ? settingsYearsSectionHtml_(settings, busy)
+          : `
+            <div class="empty-state-container" style="padding: 24px 16px; border: 1px dashed var(--border); background: var(--surface-soft); border-radius: var(--radius-md); text-align: center; box-shadow: none;">
+              <div class="empty-state-icon" style="color: var(--warn); background: rgba(217, 119, 6, 0.1); width: 42px; height: 42px; border-radius: var(--radius-md); display: grid; place-items: center; margin: 0 auto 12px; border: 1px solid var(--warn-border);">
+                ${iconSvg('alertTriangle')}
+              </div>
+              <h4 style="font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 6px;">Ruang Kerja Belum Terhubung</h4>
+              <p style="font-size: 12.5px; color: var(--muted); max-width: 360px; margin: 0 auto; line-height: 1.5;">
+                Silakan tentukan Folder Ruang Kerja Utama di atas dan klik "Simpan & Hubungkan Ruang Kerja" terlebih dahulu untuk mengaktifkan manajemen tahun kerja.
+              </p>
+            </div>
+          `}
+      </div>
+
+      ${settingsWorkspaceModalsHtml_()}
+    `;
+  }
+
+  function workspaceSetupHtml(result) {
+    if (state.workspaceInitLoading) {
+      const year = state.workspaceInitTargetYear ||
+        ((state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026);
+      const isSyncing = state.workspaceInitPhase === 'syncing';
+      return `
+        <div class="premium-checklist" style="border-style: dashed; opacity: 0.8;">
+          <div class="premium-checklist-item">
+            <span class="spinner"></span>
+            <span>${isSyncing ? 'Mensinkronisasi berkas fisik tahun kerja ' + esc(year) + '...' : 'Memeriksa folder tahun kerja ' + esc(year) + ' dan struktur 4 kegiatan...'}</span>
+          </div>
+          <div class="small muted" style="margin-left: 28px;">
+            ${isSyncing ? 'Aplikasi sedang memeriksa dan memasukkan file lama ke sistem. Harap tunggu hingga proses sinkronisasi otomatis selesai.' : 'Aplikasi sedang membuat atau memverifikasi struktur folder tahun ' + esc(year) + '. Harap tunggu hingga proses selesai.'}
+          </div>
+        </div>
+      `;
+    }
+    if (!result) return '';
+
+    const report = result.report || [];
+    const created = report.filter(item => item.status === 'created').length;
+    const found = report.filter(item => item.status === 'found').length;
+    return `
+      <div class="workspace-active-banner">
+        <div class="workspace-active-banner-info">
+          <div class="workspace-active-banner-icon">
+            ${iconSvg('check')}
+          </div>
+          <div class="workspace-active-banner-text">
+            <strong>Tahun ${esc(result.year)} Aktif &amp; Siap Dipakai</strong>
+            <span>${found} item ditemukan, ${created} folder baru dibuat otomatis</span>
+          </div>
+        </div>
+        <div class="button-row">
+          <button class="btn" id="sync-existing-files" type="button">
+            ${iconSvg('refresh')}
+            Sinkronkan Data Arsip
+          </button>
+          <a class="btn" href="${esc(result.rootFolderUrl)}" target="_blank" style="background: var(--surface); color: var(--text); border-color: var(--border);">
+            ${iconSvg('externalLink')}
+            Buka di Drive
+          </a>
+        </div>
+      </div>
+      <div class="premium-checklist">
+        <div class="premium-checklist-item">
+          <div class="premium-checklist-icon ok">
+            ${iconSvg('check')}
+          </div>
+          <span>${found} item terverifikasi di Google Drive</span>
+        </div>
+        <div class="premium-checklist-item">
+          <div class="premium-checklist-icon ok" style="background: var(--warn-bg); color: var(--warn);">
+            ${iconSvg('plusSm')}
+          </div>
+          <span>${created} folder tahun kerja dibuat otomatis</span>
+        </div>
+        <div class="premium-checklist-item">
+          <div class="premium-checklist-icon ok">
+            ${iconSvg('check')}
+          </div>
+          <span>Spreadsheet konfigurasi siap &amp; tersinkronisasi</span>
+        </div>
+      </div>
+    `;
+  }
+
+  async function runWorkspaceInitialization_(payload, options) {
+    let setupPassword = '';
+    try {
+      if (!payload.workspaceRootFolderId) {
+        throw new Error(options.missingRootMessage);
+      }
+      state.workspaceInitTargetYear = payload.year;
+      state.workspaceInitLoading = true;
+
+      if (typeof showYearLoading === 'function') {
+        showYearLoading(payload.year, 'Memulai Inisialisasi...', options.initLoadingSub);
+      }
+
+      state.bootstrap = await api('initializeWorkspace', payload);
+      state.workspaceSetup = state.bootstrap.workspaceSetup;
+      setupPassword = (state.workspaceSetup && state.workspaceSetup.defaultPassword) || '';
+      state.workspaceInitTargetYear = null;
+      state.workspaceInitPhase = 'syncing';
+
+      if (typeof showYearLoading === 'function') {
+        showYearLoading(payload.year, 'Mensinkronisasi berkas...', 'Mencari file lama di Google Drive dan mencatatnya ke sistem');
+      }
+
+      if (state.bootstrap.workspaceSetup && state.bootstrap.workspaceSetup.sessionId) {
+        setSessionToken(state.bootstrap.workspaceSetup.sessionId);
+        state.currentUser = { role: 'admin', username: 'admin', displayName: 'Administrator' };
+      }
+
+      try {
+        const syncResult = await api('syncExistingPhysicalFiles', { year: payload.year });
+        if (syncResult.timeLimitReached) {
+          showToast('Waktu eksekusi habis. Sebagian berkas tersinkronisasi. Lanjutkan lewat pengaturan.');
+        } else {
+          showToast(options.syncSuccessMessage);
+        }
+      } catch (syncError) {
+        showToast('Sinkronisasi berkas fisik terhenti: ' + errorMessage(syncError));
+      }
+
+      state.workspaceInitPhase = null;
+      state.workspaceInitLoading = false;
+
+      state.bootstrap = null;
+      if (typeof loadBootstrap === 'function') await loadBootstrap();
+      if (typeof hideYearLoading === 'function') hideYearLoading();
+
+      setView('dashboard');
+    } catch (error) {
+      state.workspaceInitTargetYear = null;
+      state.workspaceInitPhase = null;
+      state.workspaceInitLoading = false;
+      if (typeof hideYearLoading === 'function') hideYearLoading();
+      render();
+      showToast(errorMessage(error));
+    } finally {
+      if (setupPassword) showAdminPasswordModal(setupPassword);
+    }
+  }
+
+  function bindWorkspaceInit() {
+    const syncButton = document.getElementById('sync-existing-files');
+    if (syncButton) {
+      syncButton.addEventListener('click', async function () {
+        if (state.workspaceInitLoading) return;
+        const year = Number((state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026);
+        state.workspaceInitLoading = true;
+        syncButton.disabled = true;
+        try {
+          if (typeof showYearLoading === 'function') {
+            showYearLoading(year, 'Merekonsiliasi arsip...', 'Mencocokkan Drive, tab detail, dan archive_log');
+          }
+          const syncResult = await api('syncExistingPhysicalFiles', { year: year });
+          const summary = (syncResult.imported || 0) + ' baru, ' +
+            (syncResult.repairedRows || 0) + ' baris dipulihkan, ' +
+            (syncResult.repairedLogs || 0) + ' log dipulihkan';
+          showToast('Sinkronisasi selesai: ' + summary + '.');
+          state.bootstrap = null;
+          invalidateViewCache();
+          if (typeof loadBootstrap === 'function') await loadBootstrap();
+        } catch (error) {
+          showToast('Sinkronisasi gagal: ' + errorMessage(error));
+        } finally {
+          state.workspaceInitLoading = false;
+          syncButton.disabled = false;
+          if (typeof hideYearLoading === 'function') hideYearLoading();
+        }
+      });
+    }
+
+    const button = document.getElementById('init-workspace');
+    if (button) {
+      button.addEventListener('click', async () => {
+        if (state.workspaceInitLoading) return;
+        const payload = {
+          year: Number((state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026),
+          workspaceRootFolderId: document.getElementById('workspace-root-id').value.trim(),
+          configFolderId: document.getElementById('config-folder-id').value.trim()
+        };
+        await runWorkspaceInitialization_(payload, {
+          missingRootMessage: 'Pilih Folder Ruang Kerja terlebih dahulu.',
+          initLoadingSub: 'Membangun struktur folder dan konfigurasi ruang kerja',
+          syncSuccessMessage: 'Ruang kerja berhasil dihubungkan dan berkas tersinkronisasi.'
+        });
+      });
+    }
+  }
+</script>

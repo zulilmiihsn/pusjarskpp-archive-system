@@ -1,0 +1,248 @@
+<script>
+  async function archiveFolderAction(apiName, payload, context, successMessage, loadingMessage) {
+    const actionToast = showProcessToast(loadingMessage || 'Memproses...', true);
+    try {
+      const result = await api(apiName, payload);
+      invalidateViewCache('archive_folder');
+      if (state.view === 'archive_folder' && state.selectedFolderId === context.folderId) {
+        await loadArchiveFolderContent(context);
+      }
+      if (actionToast) removeToast(actionToast);
+      showToast((result && result.warning) || successMessage);
+      return result;
+    } catch (error) {
+      if (actionToast) removeToast(actionToast);
+      showToast(errorMessage(error));
+      return null;
+    }
+  }
+
+  async function submitAddArchiveDocLink_(context, categoryId, categoryName, url, cat) {
+    const catId = cat ? cat.id : categoryId;
+    const catName = cat ? cat.name : categoryName;
+    const loadToast = showProcessToast('Menambahkan dokumen ' + catName + '...', true);
+    try {
+      const res = await api('addArchiveDocumentLink', {
+        parentFolderId: context.folderId,
+        category: catId,
+        name: catName,
+        url: url,
+        activityId: context.activity ? context.activity.activity_id : '',
+        subActivityId: context.subActivity ? context.subActivity.sub_activity_id : '',
+        year: state.bootstrap.settings.currentYear
+      });
+      if (loadToast) removeToast(loadToast);
+      if (res && res.error) { showToast(res.error); return; }
+      showToast('Dokumen ' + catName + ' berhasil ditambahkan!');
+      invalidateViewCache('archive_folder');
+      await loadArchiveFolderContent(context);
+    } catch (err) {
+      if (loadToast) removeToast(loadToast);
+      showToast('Gagal menambahkan ' + catName + ': ' + (err.message || String(err)));
+    }
+  }
+
+  async function submitEditShortcutLink_(context, fileId, fileName, url, cat) {
+    const newCatName = cat ? cat.name : fileName;
+    const loadToast = showProcessToast('Menyimpan perubahan dokumen ' + newCatName + '...');
+
+    // OPTIMISTIC EDIT
+    const rowBtn = document.querySelector(`[data-edit-shortcut][data-file-id="${fileId}"]`);
+    let oldName = '';
+    if (rowBtn) {
+      const row = rowBtn.closest('.archive-list-row');
+      if (row) {
+        const nameEl = row.querySelector('.archive-row-text strong');
+        if (nameEl) {
+          oldName = nameEl.textContent;
+          nameEl.textContent = newCatName;
+        }
+      }
+    }
+
+    try {
+      if (newCatName !== fileName) {
+        await api('renameArchiveFile', { fileId: fileId, name: newCatName });
+      }
+      await api('updateArchiveDocumentLink', {
+        fileId: fileId,
+        url: url,
+        categoryName: newCatName,
+        activityId: context.activity.activity_id,
+        subActivityId: context.subActivity.sub_activity_id,
+        year: state.bootstrap.settings.currentYear
+      });
+      loadToast.success('Dokumen ' + newCatName + ' berhasil diperbarui!');
+      invalidateViewCache('archive_folder');
+      loadArchiveFolderContent(context); // Silent reload
+    } catch (err) {
+      // Restore UI on failure
+      if (oldName && rowBtn) {
+        const row = rowBtn.closest('.archive-list-row');
+        if (row) {
+          const nameEl = row.querySelector('.archive-row-text strong');
+          if (nameEl) nameEl.textContent = oldName;
+        }
+      }
+      loadToast.error('Gagal mengubah ' + newCatName + ': ' + (err.message || String(err)));
+    }
+  }
+
+  async function openArchiveShortcutEditor_(button, context) {
+    const fileId = button.dataset.fileId;
+    const fileName = button.dataset.fileName;
+    button.disabled = true;
+    const docLoadToast = showProcessToast('Memuat data dokumen...');
+    try {
+      const info = await api('getShortcutTargetInfo', { fileId: fileId });
+      docLoadToast.hide();
+      openArchiveDocLinkModal({
+        title: 'Edit Dokumen',
+        categoryName: fileName,
+        allCategories: getDocCategories_(),
+        contextParts: buildArchiveBreadcrumb(context),
+        currentUrl: (info && info.targetUrl) || '',
+        onSubmit: function (url, cat) {
+          return submitEditShortcutLink_(context, fileId, fileName, url, cat);
+        }
+      });
+    } catch (err) {
+      docLoadToast.hide();
+      showToast('Gagal memuat info tautan: ' + (err.message || String(err)));
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function handleArchiveEditMetadata_(button, context) {
+    const fileId = button.dataset.fileId;
+    const fileName = button.dataset.fileName;
+    const fileUrl = button.dataset.fileUrl;
+    button.disabled = true;
+    const registration = button.dataset.registration;
+    try {
+      if (registration === 'DUPLICATE' && !await showConfirmModal('Isi file ini identik dengan arsip lain. Tetap lanjutkan pencatatan file ini sebagai arsip terpisah?')) {
+        button.disabled = false;
+        return;
+      }
+      if (registration === 'DETAIL_ONLY') {
+        if (!await showConfirmModal('Tambahkan kembali riwayat dari baris spreadsheet yang sudah ada?')) {
+          button.disabled = false;
+          return;
+        }
+        await api('finalizeArchive', {
+          year: state.bootstrap.settings.currentYear, activityId: context.activity.activity_id,
+          subActivityId: context.subActivity.sub_activity_id, targetFolderId: context.folderId,
+          sourceFileId: fileId, repairHistoryOnly: true
+        });
+        invalidateHistory_();
+        invalidateViewCache('archive_folder');
+        await loadArchiveFolderContent(context);
+        showToast('Riwayat dipulihkan tanpa menambah baris spreadsheet.');
+        return;
+      }
+      showProcessToast('Memuat metadata...');
+      const log = registration === 'MISSING' ? null : await api('getArchiveLogByFileId', { fileId: fileId });
+      if (!log || log.status === 'FAILED') {
+        showToast('Berkas Drive sudah dipilih. Periksa metadata dan nomor item sebelum menyimpan.');
+        state.draft = null;
+        state.draftPrompted = false;
+        state.selectedFile = {
+          id: fileId,
+          name: fileName,
+          url: fileUrl,
+          recoverExisting: true,
+          allowIdenticalContent: registration === 'DUPLICATE',
+          mimeType: '',
+          fileSize: 0,
+          isJustUploaded: false
+        };
+        state.editMode = false;
+        setView('process', {
+          preselectedActivityId: context.activity ? context.activity.activity_id : '',
+          preselectedSubActivityId: context.subActivity ? context.subActivity.sub_activity_id : '',
+          targetFolderId: context.folderId,
+          targetFolderName: context.folderName || (context.subActivity ? context.subActivity.sub_activity_name : ''),
+          folderBreadcrumb: buildArchiveBreadcrumb(context)
+        });
+        return;
+      }
+      const draftObj = await api('getArchiveMetadata', { archiveId: log.archive_id, year: state.bootstrap.settings.currentYear });
+      draftObj.folderBreadcrumb = buildArchiveBreadcrumb(context);
+      draftObj.targetFolderName = context.folderName || (context.subActivity ? context.subActivity.sub_activity_name : '');
+      draftObj.targetFolderId = context.folderId;
+      state.draft = draftObj;
+      state.editMode = true;
+      state.editReturnFolder = {
+        activityId: context.activity ? context.activity.activity_id : '',
+        subActivityId: context.subActivity ? context.subActivity.sub_activity_id : '',
+        folderId: context.folderId,
+        folderName: context.folderName || (context.subActivity ? context.subActivity.sub_activity_name : ''),
+        folderBreadcrumb: buildArchiveBreadcrumb(context)
+      };
+      setView('process');
+      showToast('Memasuki mode edit metadata...');
+    } catch (e) {
+      showToast('Gagal memuat data arsip: ' + (e.message || String(e)));
+      button.disabled = false;
+    }
+  }
+
+  async function submitArchiveFolderModal_(options, context, refs) {
+    const name = refs.input.value.trim();
+    if (!name) {
+      showToast('Nama wajib diisi.');
+      return;
+    }
+    refs.submit.disabled = true;
+    try {
+      if (options.mode === 'add-folder') {
+        await api('addArchiveChildFolder', Object.assign({}, options.payload, { name }));
+        const targetRootId = context.activity
+          ? String(context.activity.target_folder_id || (context.activity.targetFolder && context.activity.targetFolder.id) || '')
+          : '';
+        const isAddingKepemimpinanSubActivity = context.activity &&
+          context.activity.activity_id === 'kepemimpinan' &&
+          String(context.folderId || '') === targetRootId;
+        if (isAddingKepemimpinanSubActivity) {
+          const syncResult = await api('syncSubActivities', {
+            activityId: context.activity.activity_id,
+            year: state.bootstrap.settings.currentYear
+          });
+          if (syncResult && syncResult.bootstrap) {
+            state.bootstrap = syncResult.bootstrap;
+            populateDashboardNav();
+          }
+          showToast('Folder angkatan ditambahkan dan dipetakan ke lembar kerja.');
+        } else {
+          showToast('Folder turunan ditambahkan.');
+        }
+      } else if (options.mode === 'rename-folder') {
+        await api('renameArchiveFolder', Object.assign({}, options.payload, { name }));
+        showToast('Nama folder diperbarui.');
+      } else if (options.mode === 'edit-sub-activity') {
+        const result = await api('renameSubActivity', Object.assign({}, options.payload, {
+          newName: name,
+          formalArchiveName: refs.formalInput ? refs.formalInput.value.trim() : '',
+          targetSheetName: refs.sheetInput ? refs.sheetInput.value.trim() : '',
+          noFolder: refs.noFolderInput ? refs.noFolderInput.value.trim() : '',
+          rekapRowNumber: refs.rekapRowInput ? refs.rekapRowInput.value.trim() : '',
+          mappingStatus: 'SIAP',
+          year: state.bootstrap.settings.currentYear
+        }));
+        if (result && result.bootstrap) {
+          state.bootstrap = result.bootstrap;
+          populateDashboardNav();
+        }
+        showToast('Sub-kegiatan dan rangkuman diperbarui.');
+      }
+      refs.close();
+      invalidateViewCache('archive_folder');
+      await loadArchiveFolderContent(context);
+    } catch (error) {
+      showToast(errorMessage(error));
+    } finally {
+      refs.submit.disabled = false;
+    }
+  }
+</script>

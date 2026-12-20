@@ -1,0 +1,212 @@
+<script>
+  function settingsYearsSectionHtml_(settings, busy) {
+    const years = (state.bootstrap && state.bootstrap.years) || [];
+    const yearsListHtml = years.length > 0
+      ? years.map((y, idx, arr) => {
+          const isActive = Number(y.year) === Number(settings.currentYear);
+          const isLast = idx === arr.length - 1;
+          return `
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: ${isLast ? 'none' : '1px solid var(--line)'}; background: ${isActive ? 'var(--surface-soft)' : 'var(--surface)'}; gap: 16px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                ${isActive
+                  ? `<span style="color: var(--ok); display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex-shrink: 0;">
+                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; display: block;">
+                         <path d="M20 6L9 17l-5-5"></path>
+                       </svg>
+                     </span>`
+                  : `<span style="width: 14px; height: 14px; display: inline-block; flex-shrink: 0;"></span>`
+                }
+                <span style="font-weight: ${isActive ? '700' : '600'}; font-size: 13.5px; color: ${isActive ? 'var(--accent)' : 'var(--text)'};">
+                  Tahun Kerja ${y.year}
+                </span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                ${!isActive
+                  ? `<button class="btn btn-sm select-year-btn" data-year="${y.year}" style="font-size: 11px; padding: 4px 8px; min-height: 28px; line-height: 1;">
+                       Pilih
+                     </button>`
+                  : ''
+                }
+                <button class="btn btn-sm btn-danger action-delete-year-btn" data-year="${y.year}" style="font-size: 11px; padding: 4px 8px; min-height: 28px; line-height: 1; display: inline-flex; align-items: center; gap: 4px;">
+                  ${iconSvg('trash')}
+                  Hapus
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : '<div style="padding: 14px; text-align: center; color: var(--muted); font-size: 12.5px;">Belum ada tahun kerja aktif.</div>';
+
+    return `
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+        <div class="settings-folder-label" style="color: var(--accent-mid); margin: 0;">Daftar Tahun Kerja</div>
+        <button class="btn btn-primary" id="open-add-year-modal" ${busy ? 'disabled' : ''} style="display: inline-flex; align-items: center; gap: 6px;">
+          ${iconSvg('plusBtn')}
+          Tambah Tahun Kerja
+        </button>
+      </div>
+
+      <div class="settings-years-list" style="border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; margin-bottom: 24px;">
+        ${yearsListHtml}
+      </div>
+
+      <div id="settings-workspace-checklist-container">
+        ${workspaceSetupHtml(state.workspaceSetup || state.bootstrap.workspaceSetup)}
+      </div>
+
+      <hr style="margin: 24px 0; border: none; border-top: 2px solid var(--danger-border);">
+
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
+        <button class="btn btn-danger" id="btn-reset-workspace" style="font-size: 12px; padding: 6px 12px;">
+          ${iconSvg('trash')}
+          Reset Ruang Kerja
+        </button>
+        <span class="small muted" style="text-align: right; max-width: 300px; line-height: 1.4;">Reset akan menghapus semua konfigurasi ruang kerja. Data di Google Drive dan spreadsheet tidak dihapus.</span>
+      </div>
+    `;
+  }
+
+  function settingsWorkspaceModalsHtml_() {
+    return `
+      <div id="add-year-modal" style="display: none; position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; backdrop-filter: blur(2px);">
+        <div class="settings-section-card" style="width: 100%; max-width: 400px; margin: 20px; box-shadow: var(--shadow-xl);">
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px;">
+            <h3 style="font-size: 16px; font-weight: 600; margin: 0; color: var(--text);">Tambah Tahun Kerja</h3>
+            <button class="btn btn-icon" id="add-year-modal-close" style="padding: 4px; border: none; background: transparent; color: var(--muted); cursor: pointer;">
+              ${iconSvg('x')}
+            </button>
+          </div>
+          <div class="form-field full" style="margin-bottom: 24px;">
+            <label for="modal-new-year" style="margin-bottom: 8px; display: block;">Pilih Tahun Kerja Baru</label>
+            <select id="modal-new-year" style="width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); font-family: inherit; font-size: 14px; background: var(--surface);"></select>
+            <div class="muted small" style="margin-top: 8px;">Tahun yang sudah aktif tidak dapat dipilih kembali.</div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 12px;">
+            <button class="btn" id="add-year-modal-cancel">Batal</button>
+            <button class="btn btn-primary" id="add-year-modal-submit">Tambah & Siapkan</button>
+          </div>
+        </div>
+      </div>
+      ${resetWorkspaceModalHtml_()}
+    `;
+  }
+
+  function populateModalYearOptions() {
+    const select = document.getElementById('modal-new-year');
+    if (!select) return;
+
+    const activeYears = state.bootstrap.years ? state.bootstrap.years.map(y => Number(y.year)) : [];
+    const currentYear = (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026;
+
+    let html = '';
+    for (let y = 2020; y <= 2035; y++) {
+      const isActive = activeYears.includes(y);
+      const isSelected = y === (currentYear + 1);
+      html += `<option value="${y}" ${isActive ? 'disabled style="color:var(--muted); opacity:0.6;"' : ''} ${isSelected && !isActive ? 'selected' : ''}>${y} ${isActive ? '(Sudah Aktif)' : ''}</option>`;
+    }
+    select.innerHTML = html;
+  }
+
+  function bindAddYearModal() {
+    const modal = document.getElementById('add-year-modal');
+    const openBtn = document.getElementById('open-add-year-modal');
+    const closeBtn = document.getElementById('add-year-modal-close');
+    const cancelBtn = document.getElementById('add-year-modal-cancel');
+    const submitBtn = document.getElementById('add-year-modal-submit');
+    if (!modal) return;
+
+    const openModal = () => {
+      populateModalYearOptions();
+      modal.classList.remove('is-closing');
+      modal.style.display = 'flex';
+    };
+    const closeModal = () => hideElementAnimated(modal);
+
+    if (openBtn) openBtn.addEventListener('click', openModal);
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    if (submitBtn) {
+      submitBtn.addEventListener('click', async () => {
+        const yearSelect = document.getElementById('modal-new-year');
+        if (!yearSelect) return;
+        const selectedYear = Number(yearSelect.value);
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Menyiapkan...';
+        closeModal();
+        if (state.workspaceInitLoading) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Siapkan Workspace';
+          return;
+        }
+
+        const payload = {
+          year: selectedYear,
+          workspaceRootFolderId: document.getElementById('workspace-root-id').value.trim(),
+          configFolderId: document.getElementById('config-folder-id').value.trim()
+        };
+        await runWorkspaceInitialization_(payload, {
+          missingRootMessage: 'Folder Ruang Kerja belum dihubungkan.',
+          initLoadingSub: 'Membuat struktur folder untuk tahun ' + payload.year,
+          syncSuccessMessage: 'Tahun ' + payload.year + ' berhasil disiapkan!'
+        });
+      });
+    }
+  }
+
+  function bindYearManagementActions_() {
+    document.querySelectorAll('.action-delete-year-btn').forEach(button => {
+      button.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const year = button.dataset.year;
+        const confirmed = await showConfirmModal(`Apakah Anda yakin ingin menghapus tahun kerja ${year}? Tindakan ini akan menghapus semua konfigurasi tahun ini dan memindahkan folder terkait di Google Drive ke tempat sampah.`);
+        if (!confirmed) return;
+
+        showProcessToast(`Menghapus tahun kerja ${year}...`);
+        button.disabled = true;
+        try {
+          const result = await api('deleteYear', { year: year });
+          if (result.success) {
+            showToast(`Tahun ${year} berhasil dihapus.`);
+            state.bootstrap = await api('getBootstrap', {});
+            if (typeof invalidateViewCache === 'function') invalidateViewCache();
+            render();
+          } else {
+            showToast(`Gagal menghapus: ${result.error || 'Terjadi kesalahan'}`);
+          }
+        } catch (error) {
+          showToast(errorMessage(error));
+        }
+      });
+    });
+
+    document.querySelectorAll('.select-year-btn').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const selectedYear = Number(btn.dataset.year);
+        try {
+          showProcessToast(`Mengganti tahun kerja aktif ke ${selectedYear}...`);
+          state.bootstrap = await api('saveSettings', { currentYear: selectedYear });
+          state.selectedFolderId = null;
+          state.selectedFolderName = null;
+          state.selectedFolderBreadcrumb = [];
+          state.preselectedTargetFolderId = null;
+          state.preselectedTargetFolderName = null;
+          state.preselectedFolderBreadcrumb = [];
+          if (typeof invalidateViewCache === 'function') invalidateViewCache();
+          if (typeof populateDashboardNav === 'function') populateDashboardNav();
+          render();
+          showToast(`Tahun kerja aktif berhasil diganti ke ${selectedYear}.`);
+        } catch (err) {
+          showToast('Gagal mengganti tahun: ' + errorMessage(err));
+        }
+      });
+    });
+
+    bindResetWorkspaceModal_();
+  }
+</script>

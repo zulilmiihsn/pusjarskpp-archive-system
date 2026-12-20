@@ -1,23 +1,28 @@
+'use strict';
+
 const fs = require('fs');
 const path = require('path');
 
-const logoPath = path.join(__dirname, '../assets/logo PUSJARSKPP-01.png');
-const gedungPath = path.join(__dirname, '../assets/gedung utama.png');
-const ornamenPath = path.join(__dirname, '../assets/ornamen.png');
-const logoSosmedPath = path.join(__dirname, '../assets/LOGO SOSMED 2025-03.png');
+const ASSETS_DIR = path.join(__dirname, '../assets');
+const OPTIMIZED_DIR = path.join(ASSETS_DIR, 'optimized');
 const lightOutputPath = path.join(__dirname, '../ClientAssets.html');
 const heavyOutputPath = path.join(__dirname, '../ClientAssetsHeavy.html');
 
-const dataUri = (p) => 'data:image/png;base64,' + fs.readFileSync(p).toString('base64');
+function resolveAssetUri(webpName, pngName) {
+  const webpPath = path.join(OPTIMIZED_DIR, webpName);
+  if (fs.existsSync(webpPath)) {
+    return 'data:image/webp;base64,' + fs.readFileSync(webpPath).toString('base64');
+  }
+  const pngPath = path.join(ASSETS_DIR, pngName);
+  return 'data:image/png;base64,' + fs.readFileSync(pngPath).toString('base64');
+}
 
-console.log('Membaca aset gambar...');
-const logo = dataUri(logoPath);
-const logoSosmed = dataUri(logoSosmedPath);
-const gedungUtama = dataUri(gedungPath);
-const ornamen = dataUri(ornamenPath);
+console.log('Reading image assets...');
+const logo = resolveAssetUri('logo.webp', 'logo PUSJARSKPP-01.png');
+const logoSosmed = resolveAssetUri('sosmed.webp', 'LOGO SOSMED 2025-03.png');
+const gedungUtama = resolveAssetUri('gedung.webp', 'gedung utama.png');
+const ornamen = resolveAssetUri('ornamen.webp', 'ornamen.png');
 
-// Bundle KRITIS (logo + watermark sosmed): di-inline ke Index.html, dipakai
-// pada setiap halaman untuk branding. Kecil (~130KB).
 const lightContent = `<script>
   const ASSETS = {
     logo: '${logo}',
@@ -26,12 +31,9 @@ const lightContent = `<script>
 </script>
 `;
 
-// Bundle BERAT (background dekoratif): TIDAK di-inline. Hanya dimuat lazy lewat
-// endpoint getDecorativeAssets saat toggle background aktif. Format JSON murni
-// supaya server bisa langsung JSON.parse isinya. ~2.5MB → keluar dari payload awal.
-const heavyContent = JSON.stringify({ gedungUtama: gedungUtama, ornamen: ornamen });
+const heavyContent = JSON.stringify({ gedungUtama, ornamen });
 
-console.log('Menulis ClientAssets.html (kritis) & ClientAssetsHeavy.html (lazy)...');
+console.log('Writing ClientAssets.html (critical) & ClientAssetsHeavy.html (lazy)...');
 fs.writeFileSync(lightOutputPath, lightContent, 'utf8');
 fs.writeFileSync(heavyOutputPath, heavyContent, 'utf8');
-console.log('Aset berhasil dibuat (kritis + lazy terpisah)!');
+console.log(`Generated: ClientAssets.html=${Math.round(lightContent.length / 1024)}KB, ClientAssetsHeavy.html=${Math.round(heavyContent.length / 1024)}KB`);

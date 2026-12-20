@@ -1,0 +1,263 @@
+<script>
+  function closeAllDropdowns_(e) {
+    if (!e.target.closest('.dropdown')) {
+      document.querySelectorAll('.sub-dropdown-menu.open').forEach(m => {
+        m.classList.remove('open');
+        const c = m.closest('.tall-card');
+        if (c) c.classList.remove('dropdown-open');
+      });
+    }
+  }
+  if (!window._dropdownListenerInstalled) {
+    document.addEventListener('click', closeAllDropdowns_);
+    window._dropdownListenerInstalled = true;
+  }
+
+  function openModal_(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) { el.classList.remove('is-closing'); el.style.display = 'grid'; }
+  }
+
+  function closeModal_(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) hideElementAnimated(el);
+  }
+
+  async function submitDeleteSub_(deleteModal, deleteSubmitBtn, currentDeleteSubId) {
+    if (deleteSubmitBtn) {
+      deleteSubmitBtn.disabled = true;
+      deleteSubmitBtn.textContent = 'Menonaktifkan...';
+    }
+    hideElementAnimated(deleteModal);
+    const card = document.querySelector('.tall-card[data-sub-id="' + currentDeleteSubId + '"]');
+    if (card) card.style.display = 'none';
+
+    try {
+      const result = await api('deleteSubActivity', {
+        activityId: getActivity(state.selectedActivityId).activity_id,
+        subActivityId: currentDeleteSubId,
+        year: state.bootstrap.settings.currentYear
+      });
+      state.bootstrap = result.bootstrap;
+      if (state.view === 'activity_detail' && state.selectedActivityId === getActivity(state.selectedActivityId)?.activity_id) {
+        safeRenderActivityDetail_();
+      }
+      showToast('Sub-kegiatan dinonaktifkan dari menu aktif.');
+    } catch (error) {
+      showToast('Gagal menonaktifkan: ' + errorMessage(error));
+      if (card) card.style.display = '';
+    } finally {
+      if (deleteSubmitBtn) {
+        deleteSubmitBtn.disabled = false;
+        deleteSubmitBtn.textContent = 'Ya, Nonaktifkan';
+      }
+    }
+  }
+
+  async function submitTrashSub_(trashModal, trashSubmitBtn, currentTrashSubId) {
+    if (trashSubmitBtn) {
+      trashSubmitBtn.disabled = true;
+      trashSubmitBtn.textContent = 'Menghapus...';
+    }
+    hideElementAnimated(trashModal);
+    const card = document.querySelector('.tall-card[data-sub-id="' + currentTrashSubId + '"]');
+    if (card) card.style.display = 'none';
+
+    try {
+      const result = await api('trashSubActivityFolder', {
+        activityId: getActivity(state.selectedActivityId).activity_id,
+        subActivityId: currentTrashSubId,
+        year: state.bootstrap.settings.currentYear
+      });
+      state.bootstrap = result.bootstrap;
+      if (state.view === 'activity_detail' && state.selectedActivityId === getActivity(state.selectedActivityId)?.activity_id) {
+        safeRenderActivityDetail_();
+      }
+      showToast('Sub-kegiatan dihapus.');
+    } catch (error) {
+      showToast('Gagal memindahkan folder: ' + errorMessage(error));
+      if (card) card.style.display = '';
+    } finally {
+      if (trashSubmitBtn) {
+        trashSubmitBtn.disabled = false;
+        trashSubmitBtn.textContent = 'Ya, Hapus';
+      }
+    }
+  }
+
+  function closeCardDropdown_(target) {
+    const menu = target.closest('.sub-dropdown-menu');
+    if (menu) {
+      menu.classList.remove('open');
+      const card = menu.closest('.tall-card');
+      if (card) card.classList.remove('dropdown-open');
+    }
+  }
+
+  function bindDeleteAndTrashModals_() {
+    const deleteModal = document.getElementById('delete-sub-modal');
+    const deleteSubmitBtn = document.getElementById('btn-submit-delete-sub');
+    const deleteNameDisplay = document.getElementById('delete-sub-name-display');
+    let currentDeleteSubId = null;
+
+    document.querySelectorAll('[data-action="delete-sub"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        closeCardDropdown_(e.target);
+        currentDeleteSubId = btn.dataset.subId;
+        deleteNameDisplay.textContent = btn.dataset.subName;
+        openModal_('delete-sub-modal');
+      });
+    });
+
+    document.getElementById('btn-cancel-delete-sub')?.addEventListener('click', () => closeModal_('delete-sub-modal'));
+    document.getElementById('btn-cancel-delete-sub-icon')?.addEventListener('click', () => closeModal_('delete-sub-modal'));
+    deleteModal?.addEventListener('click', e => { if (e.target === deleteModal) closeModal_('delete-sub-modal'); });
+    deleteSubmitBtn?.addEventListener('click', () => submitDeleteSub_(deleteModal, deleteSubmitBtn, currentDeleteSubId));
+
+    const trashModal = document.getElementById('trash-sub-modal');
+    const trashSubmitBtn = document.getElementById('btn-submit-trash-sub');
+    const trashNameDisplay = document.getElementById('trash-sub-name-display');
+    let currentTrashSubId = null;
+
+    document.querySelectorAll('[data-action="trash-sub-folder"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        closeCardDropdown_(e.target);
+        currentTrashSubId = btn.dataset.subId;
+        trashNameDisplay.textContent = btn.dataset.subName;
+        openModal_('trash-sub-modal');
+      });
+    });
+
+    document.getElementById('btn-cancel-trash-sub')?.addEventListener('click', () => closeModal_('trash-sub-modal'));
+    document.getElementById('btn-cancel-trash-sub-icon')?.addEventListener('click', () => closeModal_('trash-sub-modal'));
+    trashModal?.addEventListener('click', e => { if (e.target === trashModal) closeModal_('trash-sub-modal'); });
+    trashSubmitBtn?.addEventListener('click', () => submitTrashSub_(trashModal, trashSubmitBtn, currentTrashSubId));
+  }
+
+  function bindAddParentFolderModal_(activity, colorTheme) {
+    document.querySelector('[data-action="add-parent-folder"]')?.addEventListener('click', e => {
+      closeCardDropdown_(e.target);
+      const container = document.getElementById('add-parent-folder-subs-list');
+      if (container) renderParentFolderChecklist_(container, activity, colorTheme);
+      openModal_('add-parent-folder-modal');
+      const input = document.getElementById('new-parent-folder-name');
+      if (input) { input.value = ''; input.focus(); }
+    });
+
+    document.getElementById('btn-cancel-add-parent')?.addEventListener('click', () => closeModal_('add-parent-folder-modal'));
+    document.getElementById('btn-cancel-add-parent-icon')?.addEventListener('click', () => closeModal_('add-parent-folder-modal'));
+
+    document.getElementById('btn-submit-add-parent')?.addEventListener('click', () => {
+      const inputName = document.getElementById('new-parent-folder-name');
+      const folderName = inputName ? inputName.value.trim() : '';
+      if (!folderName) {
+        showToast('Nama folder utama tidak boleh kosong.');
+        inputName?.focus();
+        return;
+      }
+      const selectedSubs = Array.from(document.querySelectorAll('input[name="sub-to-move"]:checked')).map(cb => cb.value);
+      const btn = document.getElementById('btn-submit-add-parent');
+      const cancelBtn = document.getElementById('btn-cancel-add-parent');
+      const closeIcon = document.getElementById('btn-cancel-add-parent-icon');
+      const origText = btn.innerHTML;
+
+      btn.innerHTML = '<span class="spinner" style="margin-right: 8px;"></span> Mengatur Drive & Sinkronisasi...';
+      btn.disabled = true;
+      if (cancelBtn) cancelBtn.disabled = true;
+      if (closeIcon) closeIcon.style.pointerEvents = 'none';
+
+      api('createParentFolder', {
+        year: state.bootstrap.settings.currentYear,
+        activityId: activity.activity_id,
+        folderName: folderName,
+        subActivityIds: selectedSubs
+      })
+      .then(async res => {
+        if (res && res.bootstrap) state.bootstrap = res.bootstrap;
+        invalidateViewCache();
+        btn.innerHTML = '<span class="spinner" style="margin-right: 8px;"></span> Memverifikasi Sinkronisasi...';
+        showProcessToast('Folder berhasil dibuat di Drive. Menyelaraskan data...', true);
+
+        // createParentFolder sudah menyinkronkan folder di server.
+        if (!res?.bootstrap) await syncDrive_(activity, false);
+
+        btn.innerHTML = origText;
+        btn.disabled = false;
+        if (cancelBtn) cancelBtn.disabled = false;
+        if (closeIcon) closeIcon.style.pointerEvents = 'auto';
+        closeModal_('add-parent-folder-modal');
+        showToast('Folder berhasil dibuat dan tersinkronisasi!');
+        window._navigateToFolder(folderName);
+      })
+      .catch(err => {
+        btn.innerHTML = origText;
+        btn.disabled = false;
+        if (cancelBtn) cancelBtn.disabled = false;
+        if (closeIcon) closeIcon.style.pointerEvents = 'auto';
+        showToast('Gagal memproses folder: ' + errorMessage(err));
+      });
+    });
+  }
+
+  function bindActivityDetailEvents(activity, colorTheme) {
+    document.getElementById('btn-back-dashboard').addEventListener('click', () => {
+      if (state.currentParentFolderView) {
+        window._navigateToFolder('');
+      } else {
+        setView('dashboard');
+      }
+    });
+
+    document.querySelectorAll('[data-action="open-archive-folder"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        if (e.target.closest('.tall-card-actions') || e.target.closest('.sub-dropdown-menu') || e.target.closest('[data-action="toggle-dropdown"]')) return;
+        const folderId = btn.dataset.folderId;
+        if (!folderId) {
+          if (isGuest()) {
+            showToast('Silakan login dulu untuk membuka folder arsip.');
+            if (typeof showLoginModal === 'function') showLoginModal();
+          } else {
+            showToast('Sub-kegiatan ini belum punya folder Drive.');
+          }
+          return;
+        }
+        const activityName = activity.activity_name;
+        const folderName = btn.dataset.folderName || getSubActivityName(btn.dataset.activityId, btn.dataset.subId);
+        setView('archive_folder', {
+          activityId: btn.dataset.activityId,
+          subActivityId: btn.dataset.subId,
+          folderId,
+          folderName,
+          folderBreadcrumb: [activityName, folderName]
+        });
+      });
+    });
+
+    document.querySelectorAll('[data-action="rename-sub"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        closeCardDropdown_(e.target);
+        const subId = btn.dataset.subId;
+        const sub = (activity.subActivities || []).find(item => item.sub_activity_id === subId) || {};
+        if (typeof openEditSubModal === 'function') openEditSubModal(activity, sub);
+      });
+    });
+
+    bindDeleteAndTrashModals_();
+
+    // Sync Drive memutasi config/spreadsheet dan wajib sesi operator/admin.
+    // Jangan jalankan silent sync untuk guest: AUTH_ERROR akan memasang
+    // auth-pending dan menyembunyikan halaman publik di belakang modal login.
+    if (!isGuest()) {
+      document.getElementById('btn-repair-drive')?.addEventListener('click', () => repairDrive_(activity));
+      document.getElementById('btn-sync-drive')?.addEventListener('click', () => syncDrive_(activity, false));
+      syncDrive_(activity, true);
+    }
+
+    document.querySelector('[data-action="add-activity-sub"]')?.addEventListener('click', e => {
+      closeCardDropdown_(e.target);
+      if (typeof openEditSubModal === 'function') openEditSubModal(activity, null, state.currentParentFolderView);
+    });
+
+    bindAddParentFolderModal_(activity, colorTheme);
+  }
+</script>

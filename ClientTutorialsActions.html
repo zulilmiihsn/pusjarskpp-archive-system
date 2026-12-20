@@ -1,0 +1,144 @@
+<script>
+  function bindTutorialBackdrop_(modal, closeFn) {
+    let mouseDownBackdrop = false;
+    modal.addEventListener('mousedown', (e) => {
+      mouseDownBackdrop = (e.target === modal);
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal && mouseDownBackdrop) closeFn();
+      mouseDownBackdrop = false;
+    });
+  }
+
+  function bindTutorialEvents() {
+    const searchInput = document.getElementById('tutorial-search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        _tutorialSearchQuery = searchInput.value;
+        filterTutorialsInDom();
+      });
+    }
+
+    const grid = document.getElementById('tutorial-grid');
+    if (grid) {
+      grid.addEventListener('click', (e) => {
+        const thumb = e.target.closest('.tutorial-thumb-wrap');
+        const title = e.target.closest('.tutorial-title');
+        const card = e.target.closest('.tutorial-card');
+        if ((thumb || title) && card) {
+          const id = card.dataset.id;
+          const item = (_tutorialsData || []).find(t => t.tutorial_id === id);
+          if (item) openTutorialPlayer(item);
+        }
+      });
+    }
+
+    const playerModal = document.getElementById('tutorial-player-modal');
+    const playerClose = document.getElementById('player-modal-close');
+    if (playerModal && playerClose) {
+      playerClose.addEventListener('click', closeTutorialPlayer);
+      bindTutorialBackdrop_(playerModal, closeTutorialPlayer);
+    }
+
+    document.getElementById('btn-add-tutorial')?.addEventListener('click', () => openTutorialForm());
+    document.getElementById('btn-add-tutorial-empty')?.addEventListener('click', () => openTutorialForm());
+    document.getElementById('tutorial-refresh')?.addEventListener('click', () => {
+      invalidateViewCache('tutorials');
+      _tutorialsData = null;
+      renderTutorials();
+    });
+
+    if (grid) bindCardAdminActions(grid);
+
+    const formModal = document.getElementById('tutorial-form-modal');
+    if (!formModal) return;
+
+    document.getElementById('form-modal-close')?.addEventListener('click', closeTutorialForm);
+    document.getElementById('tutorial-form-cancel')?.addEventListener('click', closeTutorialForm);
+    bindTutorialBackdrop_(formModal, closeTutorialForm);
+
+    const urlInput = document.getElementById('tutorial-form-url');
+    if (urlInput) {
+      const triggerPreview = () => updateFormPreview(urlInput.value);
+      urlInput.addEventListener('input', triggerPreview);
+      urlInput.addEventListener('paste', () => setTimeout(triggerPreview, 20));
+      urlInput.addEventListener('change', triggerPreview);
+      urlInput.addEventListener('keyup', triggerPreview);
+      urlInput.addEventListener('blur', triggerPreview);
+    }
+
+    const form = document.getElementById('tutorial-form');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submitBtn = document.getElementById('tutorial-form-submit');
+        const id = document.getElementById('tutorial-form-id').value;
+        const title = document.getElementById('tutorial-form-title').value.trim();
+        const duration = document.getElementById('tutorial-form-duration').value.trim();
+        const videoUrl = document.getElementById('tutorial-form-url').value.trim();
+        const description = document.getElementById('tutorial-form-desc').value.trim();
+
+        if (!title || !videoUrl) {
+          showToast('Judul dan Link Video wajib diisi');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Menyimpan...';
+
+        try {
+          await api('saveTutorial', {
+            tutorialId: id || undefined,
+            title: title,
+            duration: duration,
+            videoUrl: videoUrl,
+            description: description
+          });
+          showToast('Video tutorial berhasil disimpan');
+          closeTutorialForm();
+          invalidateViewCache('tutorials');
+          _tutorialsData = null;
+          renderTutorials();
+        } catch (err) {
+          showToast('Gagal menyimpan tutorial: ' + errorMessage(err));
+          submitBtn.disabled = false;
+          submitBtn.textContent = id ? 'Simpan Perubahan' : 'Simpan Video';
+        }
+      });
+    }
+  }
+
+  function bindCardAdminActions(container) {
+    if (!container) return;
+    container.querySelectorAll('.btn-edit-tutorial').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        const item = (_tutorialsData || []).find(t => t.tutorial_id === id);
+        if (item) openTutorialForm(item);
+      });
+    });
+
+    container.querySelectorAll('.btn-delete-tutorial').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        const title = btn.dataset.title || 'video ini';
+        const confirmed = await showConfirmModal('Apakah Anda yakin ingin menghapus tutorial "' + title + '"?');
+        if (!confirmed) return;
+
+        showLoading('Menghapus tutorial...');
+        try {
+          await api('deleteTutorial', { tutorialId: id, title: title });
+          showToast('Tutorial berhasil dihapus');
+          invalidateViewCache('tutorials');
+          _tutorialsData = null;
+          renderTutorials();
+        } catch (err) {
+          showToast('Gagal menghapus tutorial: ' + errorMessage(err));
+          renderTutorials();
+        }
+      });
+    });
+  }
+</script>

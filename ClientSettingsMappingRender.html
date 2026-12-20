@@ -1,0 +1,236 @@
+<script>
+  function subActivityMappingSettingsHtml() {
+    const activities = (state.bootstrap && state.bootstrap.activities) || [];
+    const configured = state.bootstrap && state.bootstrap.configured;
+    if (!configured) {
+      return `
+        <div class="settings-section-card">
+          <div class="empty">Ruang kerja belum terhubung. Hubungkan folder utama dulu agar pemetaan sub-kegiatan bisa dibaca.</div>
+        </div>
+      `;
+    }
+
+    const selectedActivityId = state.mappingActivityId || (activities[0] && activities[0].activity_id) || '';
+    const selectedActivity = activities.find(activity => activity.activity_id === selectedActivityId) || activities[0];
+    const draftOrder = (state.submappingDraftOrder && state.submappingDraftOrder[selectedActivityId]) || null;
+    const rawSubs = selectedActivity ? (selectedActivity.subActivities || []).slice() : [];
+
+    if (draftOrder && Array.isArray(draftOrder)) {
+      rawSubs.sort((a, b) => {
+        const idxA = draftOrder.indexOf(String(a.sub_activity_id));
+        const idxB = draftOrder.indexOf(String(b.sub_activity_id));
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return Number(a.effective_sort_order || a.sort_order || 999) - Number(b.effective_sort_order || b.sort_order || 999);
+      });
+    } else {
+      rawSubs.sort((a, b) => {
+        const o1 = parseInt(a.effective_sort_order || a.sort_order || '99999', 10);
+        const o2 = parseInt(b.effective_sort_order || b.sort_order || '99999', 10);
+        return o1 - o2;
+      });
+    }
+
+    const rows = rawSubs.map(sub => ({ activity: selectedActivity, sub }));
+    const allSubs = [];
+    activities.forEach(activity => (activity.subActivities || []).forEach(sub => allSubs.push(sub)));
+    const readyCount = allSubs.filter(sub => (sub.effective_mapping_status || sub.mapping_status) === 'SIAP').length;
+    const reviewCount = allSubs.length - readyCount;
+    const adoptBusy = !!state.adoptExistingLoading;
+    const adoptPreview = state.adoptExistingPreview || null;
+
+    if (!allSubs.length) {
+      return `
+        <div class="settings-section-card">
+          <div class="empty">Belum ada sub-kegiatan. Jalankan penyiapan ruang kerja atau sinkronisasi folder kegiatan terlebih dahulu.</div>
+        </div>
+      `;
+    }
+
+    return `
+      <style>
+        .mapping-sort-input::-webkit-outer-spin-button,
+        .mapping-sort-input::-webkit-inner-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
+        }
+        .mapping-sort-input {
+          -moz-appearance: textfield;
+        }
+      </style>
+
+      <div class="settings-section-card">
+        <div class="settings-section-header">
+          <h3 class="settings-section-title">
+            ${iconSvg('sliders')}
+            Pemetaan yang Perlu Diperiksa
+          </h3>
+          <p class="settings-section-subtitle">Pastikan setiap folder sub-kegiatan tersambung ke nama formal rangkuman dan halaman rincian yang benar.</p>
+        </div>
+
+        <div class="mapping-summary-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:18px;">
+          <div style="border:1px solid var(--border); border-left: 3px solid var(--accent-mid); border-radius:var(--radius-md); padding:12px 14px; background:var(--surface-soft);">
+            <div class="small muted" style="font-weight:600;">Total Sub-kegiatan</div>
+            <strong style="font-size:24px; color:var(--text);">${esc(allSubs.length)}</strong>
+          </div>
+          <div style="border:1px solid var(--border); border-left: 3px solid var(--ok); border-radius:var(--radius-md); padding:12px 14px; background:var(--surface-soft);">
+            <div class="small muted" style="font-weight:600;">Sudah Siap</div>
+            <strong style="font-size:24px; color:var(--ok);">${esc(readyCount)}</strong>
+          </div>
+          <div style="border:1px solid var(--border); border-left: 3px solid var(--warn); border-radius:var(--radius-md); padding:12px 14px; background:var(--surface-soft);">
+            <div class="small muted" style="font-weight:600;">Perlu Diperiksa</div>
+            <strong style="font-size:24px; color:var(--warn);">${esc(reviewCount)}</strong>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; border:1px solid var(--border); border-left: 3px solid var(--accent-mid); border-radius:var(--radius-md); padding:14px 16px; margin-bottom:18px; background:var(--surface-soft);">
+          <div>
+            <div style="font-weight:700; color:var(--text); font-size:13.5px; margin-bottom:4px;">Adaptasi Data Lama</div>
+            <div class="small muted" style="line-height:1.5; max-width:760px;">
+              Periksa baris data yang sudah terisi di halaman rincian. Setelah hasilnya benar, baru daftarkan ke Riwayat/Progres aplikasi. Proses ini tidak memindahkan berkas, tidak mengubah nama folder, dan tidak menulis ulang tabel halaman lama.
+            </div>
+          </div>
+          <button class="btn btn-primary ${adoptBusy ? 'is-loading' : ''}" id="preview-existing-archives" ${adoptBusy ? 'disabled' : ''}>
+            ${adoptBusy ? 'Memeriksa...' : 'Periksa Data Lama'}
+          </button>
+        </div>
+
+        ${adoptPreview ? existingArchivePreviewHtml(adoptPreview) : ''}
+
+        <div style="display:grid; grid-template-columns:repeat(${activities.length},minmax(0,1fr)); gap:10px; margin-bottom:20px;">
+          ${activities.map(activity => `
+            <button class="btn ${activity.activity_id === (selectedActivity && selectedActivity.activity_id) ? 'btn-primary' : 'btn-secondary'}"
+              data-mapping-activity="${esc(activity.activity_id)}"
+              style="width:100%; height:42px; font-size:13.5px; font-weight:700; border-radius:var(--radius); transition:all 150ms ease;">
+              ${esc(activity.activity_name || activity.activity_id)}
+            </button>
+          `).join('')}
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          ${rows.map(({ activity, sub }) => subActivityMappingRowHtml(activity, sub)).join('')}
+        </div>
+        <div class="small muted" style="margin-top: 12px; line-height: 1.5;">
+          Yang wajib dicek cukup dua: nama formal rangkuman dan sheet detail. Nomor folder boleh disesuaikan jika berbeda dari urutan folder Drive.
+        </div>
+      </div>
+    `;
+  }
+
+  function subActivityMappingRowHtml(activity, sub) {
+    const rowId = [activity.activity_id, sub.sub_activity_id].map(value => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '_')).join('__');
+    const status = sub.effective_mapping_status || sub.mapping_status || 'PERLU_REVIEW';
+    const statusLabel = status === 'SIAP' ? 'Siap' : (status === 'AUTO_MATCHED' ? 'Otomatis' : 'Perlu Tinjauan');
+    const statusColor = status === 'SIAP' ? 'var(--ok)' : (status === 'AUTO_MATCHED' ? 'var(--warn)' : 'var(--danger)');
+
+    const initialFormal = sub.formal_archive_name || '';
+    const initialSheet = sub.target_sheet_name || '';
+    const initialKode = sub.default_kode_klasifikasi || '';
+    const initialSort = sub.effective_sort_order || sub.sort_order || '';
+    const initialFolder = sub.no_folder || '';
+    const initialRekap = sub.rekap_row_number || '';
+
+    const drafts = (state.submappingDrafts && state.submappingDrafts[rowId]) || {};
+    const currentFormal = drafts.formalArchiveName !== undefined ? drafts.formalArchiveName : initialFormal;
+    const currentSheet = drafts.targetSheetName !== undefined ? drafts.targetSheetName : initialSheet;
+    const currentKode = drafts.defaultKodeKlasifikasi !== undefined ? drafts.defaultKodeKlasifikasi : initialKode;
+    const currentSort = drafts.sortOrder !== undefined ? drafts.sortOrder : initialSort;
+
+    return `
+      <div data-mapping-row="${esc(rowId)}"
+        data-year="${esc((state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026)}"
+        data-activity-id="${esc(activity.activity_id || '')}"
+        data-sub-id="${esc(sub.sub_activity_id || '')}"
+        data-folder-id="${esc(sub.folder_id || '')}"
+        data-folder-path="${esc(sub.folder_path || '')}"
+        data-sub-name="${esc(sub.sub_activity_name || '')}"
+        data-parent-folder-id="${esc(sub.parent_folder_id || '')}"
+        data-parent-folder-name="${esc(sub.parent_folder_name || '')}"
+        data-parent-folder-path="${esc(sub.parent_folder_path || '')}"
+        data-spreadsheet-file-id="${esc(sub.spreadsheet_file_id || activity.spreadsheet_file_id || '')}"
+        style="border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); margin-bottom: 10px; padding: 16px 20px; transition: border-color 200ms ease, box-shadow 200ms ease;">
+
+        <input class="mapping-input" data-field="rekapRowNumber" type="hidden" value="${esc(initialRekap)}" data-initial-val="${esc(initialRekap)}">
+        <input class="mapping-input" data-field="noFolder" type="hidden" value="${esc(initialFolder)}" data-initial-val="${esc(initialFolder)}">
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
+            <div style="display: flex; align-items: center; background: #EFF6FF; border: 1.5px solid #2563EB; border-radius: 8px; padding: 4px 8px 4px 12px; gap: 8px; flex-shrink: 0; box-shadow: 0 1px 3px rgba(37, 99, 235, 0.12);" title="Urutan Berkas Rekap (Gunakan panah untuk tukar posisi)">
+              <span style="font-size: 14px; font-weight: 900; color: #2563EB;">#</span>
+              <input class="mapping-input mapping-sort-input" data-field="sortOrder"
+                value="${esc(currentSort)}"
+                data-initial-val="${esc(initialSort)}"
+                placeholder="1"
+                type="number"
+                min="1"
+                style="min-width: 50px; width: 50px; height: 34px; border: 1.5px solid #BFDBFE; background: #FFFFFF; border-radius: 6px; color: #1E40AF; font-size: 15px; font-weight: 800; text-align: center; outline: none; padding: 0 2px;"
+                onfocus="this.style.borderColor='#2563EB';this.style.boxShadow='0 0 0 2px #BFDBFE'"
+                onblur="this.style.borderColor='#BFDBFE';this.style.boxShadow='none'"
+                onwheel="this.blur()">
+
+              <div style="display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;">
+                <button type="button" class="stepper-up-btn" title="Pindah Ke Atas"
+                  style="width: 28px; height: 17px; background: #FFFFFF; border: 1.5px solid #BFDBFE; border-radius: 4px 4px 2px 2px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #2563EB; padding: 0; transition: all 120ms ease;"
+                  onclick="if(window.swapSubActivityRows) window.swapSubActivityRows(this, 'up');"
+                  onmouseenter="this.style.background='#2563EB';this.style.color='#FFFFFF';this.style.borderColor='#2563EB'"
+                  onmouseleave="this.style.background='#FFFFFF';this.style.color='#2563EB';this.style.borderColor='#BFDBFE'">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+                </button>
+                <button type="button" class="stepper-down-btn" title="Pindah Ke Bawah"
+                  style="width: 28px; height: 17px; background: #FFFFFF; border: 1.5px solid #BFDBFE; border-radius: 2px 2px 4px 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #2563EB; padding: 0; transition: all 120ms ease;"
+                  onclick="if(window.swapSubActivityRows) window.swapSubActivityRows(this, 'down');"
+                  onmouseenter="this.style.background='#2563EB';this.style.color='#FFFFFF';this.style.borderColor='#2563EB'"
+                  onmouseleave="this.style.background='#FFFFFF';this.style.color='#2563EB';this.style.borderColor='#BFDBFE'">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+              </div>
+            </div>
+            <span style="font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(sub.sub_activity_name || '-')}</span>
+            <span class="dirty-row-badge" style="display: none; font-size: 11px; font-weight: 700; color: #2563EB; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 99px; padding: 2px 8px; flex-shrink: 0;">
+              • Ada Perubahan
+            </span>
+          </div>
+          <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: ${statusColor}; background: ${statusColor}0f; border: 1px solid ${statusColor}25; border-radius: 99px; padding: 3px 10px; flex-shrink: 0;">
+            <span style="width: 5px; height: 5px; border-radius: 50%; background: ${statusColor};"></span>
+            ${esc(statusLabel)}
+          </span>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <div style="font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px;">Nama Formal Arsip</div>
+          <input class="mapping-input" data-field="formalArchiveName"
+            value="${esc(currentFormal)}"
+            data-initial-val="${esc(initialFormal)}"
+            placeholder="${esc(sub.effective_formal_archive_name || sub.sub_activity_name || 'Otomatis dari nama folder')}"
+            style="width: 100%; height: 40px; font-size: 13px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);"
+            onfocus="this.style.borderColor='var(--accent)';this.style.background='var(--surface)'"
+            onblur="this.style.borderColor='var(--border)';this.style.background='var(--surface-soft)'">
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <div style="font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px;">Nama Sheet Rincian</div>
+            <input class="mapping-input" data-field="targetSheetName"
+              value="${esc(currentSheet)}"
+              data-initial-val="${esc(initialSheet)}"
+              placeholder="${esc(sub.effective_target_sheet_name || 'Otomatis')}"
+              style="width: 100%; height: 40px; font-size: 13px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);"
+              onfocus="this.style.borderColor='var(--accent)';this.style.background='var(--surface)'"
+              onblur="this.style.borderColor='var(--border)';this.style.background='var(--surface-soft)'">
+          </div>
+          <div>
+            <div style="font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px;">Kode Klasifikasi</div>
+            <input class="mapping-input" data-field="defaultKodeKlasifikasi"
+              value="${esc(currentKode)}"
+              data-initial-val="${esc(initialKode)}"
+              placeholder=""
+              style="width: 100%; height: 40px; font-size: 13px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);"
+              onfocus="this.style.borderColor='var(--accent)';this.style.background='var(--surface)'"
+              onblur="this.style.borderColor='var(--border)';this.style.background='var(--surface-soft)'">
+          </div>
+        </div>
+      </div>
+    `;
+  }
+</script>

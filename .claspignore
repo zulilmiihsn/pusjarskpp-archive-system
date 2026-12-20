@@ -14,11 +14,13 @@ package.json
 package-lock.json
 README.md
 .gitignore
+.editorconfig
 .clasp.json
 .claspignore
 patch.js
 tests/**
 scripts/**
+*Tests.js
 eslint.config.js
 eslint.config.*
 

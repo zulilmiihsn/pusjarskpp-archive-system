@@ -1,5 +1,4 @@
 'use strict';
-// Clasp sync trigger
 
 /**
  * Entrypoint: serve SPA shell.
@@ -47,7 +46,7 @@ function sanitizeError_(message) {
 
 /**
  * Determine error code from error message content.
- * @param {string} msg
+ * @param {Error|string} errorOrMessage
  * @return {string}
  */
 function getErrorCode_(errorOrMessage) {
@@ -68,7 +67,7 @@ function getErrorCode_(errorOrMessage) {
  * Wrap a GAS-callable action in {success, data|error, errorCode}.
  * Every public API function uses this for uniform error handling.
  * @param {function(): *} action
- * @return {{success: boolean, data?: *, error?: string, errorCode?: string}}
+ * @return {{success: boolean, data?: *, error?: string, errorCode?: string, requestId?: string}}
  */
 function wrapApi_(action) {
   if (typeof resetRequestPortalUser_ === 'function') resetRequestPortalUser_();
@@ -77,7 +76,11 @@ function wrapApi_(action) {
     : null;
   try {
     const data = action();
-    try { if (typeof logSlowApiRequest_ === 'function') logSlowApiRequest_(requestContext); } catch (_) {}
+    try {
+      if (typeof logSlowApiRequest_ === 'function') logSlowApiRequest_(requestContext);
+    } catch (logErr) {
+      console.warn('logSlowApiRequest_ gagal: ' + logErr.message);
+    }
     return {
       success: true,
       data: data,
@@ -95,7 +98,9 @@ function wrapApi_(action) {
       if (typeof logFailedApiRequest_ === 'function') {
         logFailedApiRequest_(requestContext, error, errorCode);
       }
-    } catch (_) {}
+    } catch (logErr) {
+      console.warn('logFailedApiRequest_ gagal: ' + logErr.message);
+    }
     const sanitizedMsg = sanitizeError_(clientMessage);
     return {
       success: false,
@@ -104,10 +109,19 @@ function wrapApi_(action) {
       requestId: requestContext && requestContext.requestId ? requestContext.requestId : ''
     };
   } finally {
-    try { if (typeof finishApiRequestContext_ === 'function') finishApiRequestContext_(); } catch (_) {}
+    try {
+      if (typeof finishApiRequestContext_ === 'function') finishApiRequestContext_();
+    } catch (finErr) {
+      console.warn('finishApiRequestContext_ gagal: ' + finErr.message);
+    }
   }
 }
 
+/**
+ * Muat data bootstrap awal aplikasi untuk client.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
 function getBootstrap(payload) {
   return wrapApi_(() => WorkspaceController.getClientBootstrap(payload || {}));
 }
@@ -121,428 +135,100 @@ function getDecorativeAssets() {
   return wrapApi_(() => JSON.parse(HtmlService.createHtmlOutputFromFile('ClientAssetsHeavy').getContent()));
 }
 
+/**
+ * Simpan pengaturan workspace.
+ * @param {object} payload
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
 function saveSettings(payload) {
   return wrapApi_(() => WorkspaceController.saveSettings(payload));
 }
 
+/**
+ * Pasang trigger maintenance harian pada project script.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
 function installMaintenanceTrigger(payload) {
   return wrapApi_(() => WorkspaceController.installMaintenanceTrigger(payload || {}));
 }
 
-function getArchiveMetadataDefaults(payload) {
-  return wrapApi_(() => ArchiveController.getArchiveMetadataDefaults(payload || {}));
-}
-
-function getArchiveMetadata(payload) {
-  return wrapApi_(() => ArchiveController.getArchiveMetadata(payload || {}));
-}
-
-function saveDraftToLog(payload) {
-  return wrapApi_(() => ArchiveController.saveDraftToLog(payload));
-}
-
-function deleteDraft(payload) {
-  return wrapApi_(() => ArchiveController.deleteDraft(payload));
-}
-
-function finalizeArchive(payload) {
-  return wrapApi_(() => ArchiveController.finalizeArchive(payload));
-}
-
-function archiveStep_validate(payload) {
-  return wrapApi_(() => ArchiveController.archiveStep_validate(payload || {}));
-}
-
-function archiveStep_copyFile(payload) {
-  return wrapApi_(() => ArchiveController.archiveStep_copyFile(payload || {}));
-}
-
-function archiveStep_writeAndLog(payload) {
-  return wrapApi_(() => ArchiveController.archiveStep_writeAndLog(payload || {}));
-}
-
-function validateArchiveFields(payload) {
-  return wrapApi_(() => ArchiveController.validateArchiveFields(payload || {}));
-}
-
-function editMetadata(payload) {
-  return wrapApi_(() => ArchiveController.editMetadata(payload || {}));
-}
-
-function adoptExistingArchives(payload) {
-  return wrapApi_(() => ArchiveController.adoptExistingArchives(payload || {}));
-}
-
-function previewExistingArchives(payload) {
-  payload = payload || {};
-  payload.dryRun = true;
-  return wrapApi_(() => ArchiveController.adoptExistingArchives(payload));
-}
-
-function initInboxResumableUpload(payload) {
-  return wrapApi_(() => ArchiveController.initInboxResumableUpload(payload || {}));
-}
-
-function initTemplateResumableUpload(payload) {
-  return wrapApi_(() => {
-    requireAuth_(payload || {});
-    return DriveService.initTemplateResumableUpload(payload || {});
-  });
-}
-
-function uploadResumableChunk(payload) {
-  return wrapApi_(() => {
-    requireAuth_(payload || {});
-    return DriveService.uploadResumableChunk(payload || {});
-  });
-}
-
-function uploadSourceFile(payload) {
-  return wrapApi_(() => ArchiveController.uploadSourceFile(payload));
-}
-
-function parseDocumentContent(payload) {
-  return wrapApi_(() => ArchiveController.parseDocumentContent(payload));
-}
-
-function addSubActivity(payload) {
-  return wrapApi_(() => SubActivityController.addSubActivity(payload));
-}
-
-function syncSubActivities(payload) {
-  return wrapApi_(() => SubActivityController.syncSubActivities(payload));
-}
-
-function repairActivityMapping(payload) {
-  return wrapApi_(() => SubActivityController.repairActivityMapping(payload || {}));
-}
-
-function getHistory(payload) {
-  return wrapApi_(() => AccountController.getHistory(payload || {}));
-}
-
-function uploadTemplate(payload) {
-  return wrapApi_(() => TemplateController.uploadTemplate(payload || {}));
-}
-
-function deleteTemplate(payload) {
-  return wrapApi_(() => TemplateController.deleteTemplate(payload || {}));
-}
-
-function saveTemplateCategory(payload) {
-  return wrapApi_(() => TemplateController.saveTemplateCategory(payload || {}));
-}
-
-function renameTemplateCategory(payload) {
-  return wrapApi_(() => TemplateController.renameTemplateCategory(payload || {}));
-}
-
-function deleteTemplateCategory(payload) {
-  return wrapApi_(() => TemplateController.deleteTemplateCategory(payload || {}));
-}
-
-function setTemplateCategory(payload) {
-  return wrapApi_(() => TemplateController.setTemplateCategory(payload || {}));
-}
-
-function getTemplatesData(payload) {
-  return wrapApi_(() => TemplateController.getTemplatesData(payload || {}));
-}
-
-function getTutorials(payload) {
-  return wrapApi_(() => TutorialController.getTutorials(payload || {}));
-}
-
-function saveTutorial(payload) {
-  return wrapApi_(() => TutorialController.saveTutorial(payload || {}));
-}
-
-function deleteTutorial(payload) {
-  return wrapApi_(() => TutorialController.deleteTutorial(payload || {}));
-}
-
+/**
+ * Inisialisasi struktur workspace tahun aktif beserta spreadsheet & folder.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
 function initializeWorkspace(payload) {
   return wrapApi_(() => WorkspaceController.initializeWorkspace(payload || {}));
 }
 
+/**
+ * Hapus data konfigurasi untuk tahun tertentu.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
 function deleteYear(payload) {
   return wrapApi_(() => WorkspaceController.deleteYear(payload || {}));
 }
 
-function updateSubActivityMapping(payload) {
-  return wrapApi_(() => WorkspaceController.updateSubActivityMapping(payload || {}));
-}
-
-function batchUpdateSubActivityMappings(payload) {
-  return wrapApi_(() => WorkspaceController.batchUpdateSubActivityMappings(payload || {}));
-}
-
-function renameDriveItem(payload) {
-  return wrapApi_(() => DriveController.renameDriveItem(payload || {}));
-}
-
-function listDriveFolders(payload) {
-  return wrapApi_(() => DriveController.listDriveFolders(payload || {}));
-}
-
-function listArchiveFolder(payload) {
-  return wrapApi_(() => DriveController.listArchiveFolder(payload || {}));
-}
-
-function addArchiveChildFolder(payload) {
-  return wrapApi_(() => DriveController.addArchiveChildFolder(payload || {}));
-}
-
-function bulkAddArchiveDocumentLinks(payload) {
-  return wrapApi_(() => ArchiveController.bulkAddArchiveDocumentLinks(payload || {}));
-}
-
-function addArchiveDocumentLink(payload) {
-  return wrapApi_(() => ArchiveController.addArchiveDocumentLink(payload || {}));
-}
-
-function getShortcutTargetInfo(payload) {
-  return wrapApi_(() => ArchiveController.getShortcutTargetInfo(payload || {}));
-}
-
-function updateArchiveDocumentLink(payload) {
-  return wrapApi_(() => ArchiveController.updateArchiveDocumentLink(payload || {}));
-}
-
-function renameArchiveFolder(payload) {
-  return wrapApi_(() => DriveController.renameArchiveFolder(payload || {}));
-}
-
-function trashArchiveFolder(payload) {
-  return wrapApi_(() => DriveController.trashArchiveFolder(payload || {}));
-}
-
-function renameArchiveFile(payload) {
-  return wrapApi_(() => DriveController.renameArchiveFile(payload || {}));
-}
-
-function trashArchiveFile(payload) {
-  return wrapApi_(() => DriveController.trashArchiveFile(payload || {}));
-}
-
-function deleteSubActivity(payload) {
-  return wrapApi_(() => SubActivityController.deleteSubActivity(payload || {}));
-}
-
-function trashSubActivityFolder(payload) {
-  return wrapApi_(() => SubActivityController.trashSubActivityFolder(payload || {}));
-}
-
-function cleanupTrashedSubActivities(payload) {
-  // Guard di sini (endpoint user), BUKAN di controller — sebab runArchiveMaintenance
-  // (time-trigger, konteks owner tanpa sesi) memanggil controller-nya langsung.
-  return wrapApi_(() => {
-    requireAdmin_(payload || {});
-    return SubActivityController.cleanupTrashedSubActivities(payload || {});
-  });
-}
-
 /**
- * Handler maintenance harian yang dipanggil time-trigger (konteks owner, TANPA
- * sesi login). Sengaja TIDAK requireAuth_ dan terpisah dari endpoint
- * cleanupTrashedSubActivities (yang dipanggil user dan butuh sesi).
+ * Reset konfigurasi workspace.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
  */
-function runArchiveMaintenance() {
-  try {
-    cleanupExpiredSessions_();
-  } catch (error) {
-    console.error('runArchiveMaintenance: session cleanup gagal: ' + error.message);
-  }
-  try {
-    SubActivityController.cleanupTrashedSubActivities({});
-    auditAction_({ displayName: 'Sistem' }, 'MAINTENANCE_CLEANUP', { message: 'Pembersihan harian sub-kegiatan terhapus (trigger)' });
-  } catch (error) {
-    console.error('runArchiveMaintenance: cleanup gagal: ' + error.message);
-  }
-  try {
-    const swept = sweepOrphanPendingCopies_();
-    if (swept > 0) {
-      auditAction_({ displayName: 'Sistem' }, 'MAINTENANCE_ORPHAN_SWEEP', { message: 'Menyapu ' + swept + ' salinan yatim (trigger)' });
-    }
-  } catch (error) {
-    console.error('runArchiveMaintenance: sweep orphan gagal: ' + error.message);
-  }
-  try {
-    runSystemHealthMonitor_();
-  } catch (error) {
-    console.error('runArchiveMaintenance: health check gagal: ' + error.message);
-  }
-}
-
-/**
- * Handler onEdit (installable) pada config spreadsheet. Saat admin menambah/
- * mengubah baris di sheet `config_document_types`, kolom dokumen di SEMUA
- * spreadsheet Rekap langsung disinkronkan. Konteks trigger (owner, TANPA sesi).
- */
-function onConfigDocumentTypesEdit(e) {
-  try {
-    if (!e || !e.range) return;
-    const sheet = e.range.getSheet();
-    if (!sheet || sheet.getName() !== CONFIG_SHEETS.DOCUMENT_TYPES) return;
-
-    // Debounce: rentetan edit (mis. isi banyak sel) cukup memicu satu sweep.
-    const cache = CacheService.getScriptCache();
-    if (cache.get('doctypes_sync_lock')) return;
-    cache.put('doctypes_sync_lock', '1', 8);
-
-    const year = ConfigService.getSettings().currentYear || DEFAULT_YEAR;
-    const r = SettingsController.syncDocumentTypeColumns(year);
-    auditAction_({ displayName: 'Sistem' }, 'DOCTYPES_SYNCED', { year: r.year, message: 'Sinkron otomatis tipe dokumen (onEdit): ' + r.spreadsheetsSynced + ' spreadsheet' });
-  } catch (error) {
-    console.error('onConfigDocumentTypesEdit gagal: ' + error.message);
-  }
-}
-
-/**
- * Handler onEdit (installable) pada spreadsheet arsip (Activity Spreadsheet).
- * Sinkronisasi 2 arah: Jika admin/staff mengubah "Kode Klasifikasi" di sheet Rekap,
- * perubahan akan disimpan kembali ke config aplikasi.
- */
-function onRekapSheetEdit(e) {
-  try {
-    if (!e || !e.range) return;
-    const sheet = e.range.getSheet();
-    if (sheet.getName() !== REKAP_SHEET_NAME) return;
-
-    // Kolom Kode Klasifikasi di Rekap adalah kolom ke-3 (C)
-    const col = e.range.getColumn();
-    if (col !== 3) return;
-
-    // Data Rekap dimulai dari baris 8
-    const row = e.range.getRow();
-    if (row < 8) return;
-
-    const newValue = String(e.value || e.range.getValue() || '').trim();
-    if (!newValue) return;
-
-    // Uraian ada di kolom 4 (D)
-    const uraian = String(sheet.getRange(row, 4).getValue() || '').trim();
-    if (!uraian) return;
-
-    const year = ConfigService.getSettings().currentYear || new Date().getFullYear();
-    const activities = ConfigRepository.getActivities(year);
-    
-    let matchedSubActivity = null;
-    let matchedActivityId = null;
-
-    // Cari sub-kegiatan berdasarkan Uraian (sub_activity_name atau formal_archive_name)
-    for (let i = 0; i < activities.length; i++) {
-      const act = activities[i];
-      const subActivities = ConfigRepository.getSubActivities(year, act.activity_id);
-      for (let j = 0; j < subActivities.length; j++) {
-        const sub = subActivities[j];
-        const formalName = (sub.formal_archive_name || sub.sub_activity_name || '').trim();
-        if (formalName.toLowerCase() === uraian.toLowerCase() || (sub.sub_activity_name || '').trim().toLowerCase() === uraian.toLowerCase()) {
-          matchedSubActivity = sub;
-          matchedActivityId = act.activity_id;
-          break;
-        }
-      }
-      if (matchedSubActivity) break;
-    }
-
-    if (matchedSubActivity) {
-      if (matchedSubActivity.default_kode_klasifikasi !== newValue) {
-        ConfigRepository.updateSubActivityMapping({
-          year: year,
-          activityId: matchedActivityId,
-          subActivityId: matchedSubActivity.sub_activity_id,
-          defaultKodeKlasifikasi: newValue
-        });
-        CacheHelper.invalidate(year);
-      }
-    }
-  } catch (error) {
-    console.error('onRekapSheetEdit gagal: ' + error.message);
-  }
-}
-
-function getInactiveSubActivities(payload) {
-  return wrapApi_(() => SubActivityController.getInactiveSubActivities(payload || {}));
-}
-
-function restoreSubActivity(payload) {
-  return wrapApi_(() => SubActivityController.restoreSubActivity(payload || {}));
-}
-
-function purgeSubActivity(payload) {
-  return wrapApi_(() => SubActivityController.purgeSubActivity(payload || {}));
-}
-
-function getSystemVersion() {
-  return wrapApi_(() => WorkspaceController.getSystemVersion());
-}
-
-function getAdminAuditLogs(payload) {
-  return wrapApi_(() => AccountController.getAdminAuditLogs(payload || {}));
-}
-
-function login(payload) {
-  return wrapApi_(() => AccountController.login(payload || {}));
-}
-
-function logout(payload) {
-  return wrapApi_(() => AccountController.logout(payload || {}));
-}
-
-function getCurrentUser(payload) {
-  return wrapApi_(() => AccountController.getCurrentUser(payload || {}));
-}
-
 function resetWorkspace(payload) {
   return wrapApi_(() => WorkspaceController.resetWorkspace(payload || {}));
 }
 
-function renameSubActivity(payload) {
-  return wrapApi_(() => SubActivityController.renameSubActivity(payload || {}));
+/**
+ * Perbarui pemetaan satu sub-kegiatan.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function updateSubActivityMapping(payload) {
+  return wrapApi_(() => WorkspaceController.updateSubActivityMapping(payload || {}));
 }
 
-function updateSubActivityMetadata(payload) {
-  return wrapApi_(() => SubActivityController.updateSubActivityMetadata(payload || {}));
+/**
+ * Perbarui pemetaan beberapa sub-kegiatan secara batch.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function batchUpdateSubActivityMappings(payload) {
+  return wrapApi_(() => WorkspaceController.batchUpdateSubActivityMappings(payload || {}));
 }
 
-function listAccounts(payload) {
-  return wrapApi_(() => AccountController.listAccounts(payload || {}));
+/**
+ * Ambil informasi versi aplikasi saat ini.
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function getSystemVersion() {
+  return wrapApi_(() => WorkspaceController.getSystemVersion());
 }
 
-function saveAccount(payload) {
-  return wrapApi_(() => AccountController.saveAccount(payload || {}));
+/**
+ * Autentikasi user portal dan buat sesi login.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function login(payload) {
+  return wrapApi_(() => AccountController.login(payload || {}));
 }
 
-function deleteAccount(payload) {
-  return wrapApi_(() => AccountController.deleteAccount(payload || {}));
+/**
+ * Akhiri sesi login aktif.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function logout(payload) {
+  return wrapApi_(() => AccountController.logout(payload || {}));
 }
 
-function getArchiveLogByFileId(payload) {
-  return wrapApi_(() => ArchiveController.getArchiveLogByFileId(payload || {}));
+/**
+ * Ambil profil user aktif berdasarkan token sesi.
+ * @param {object} [payload]
+ * @return {{success: boolean, data?: object, error?: string}}
+ */
+function getCurrentUser(payload) {
+  return wrapApi_(() => AccountController.getCurrentUser(payload || {}));
 }
-
-function createParentFolder(payload) {
-  return wrapApi_(() => SubActivityController.createParentFolder(payload || {}));
-}
-
-function convertSubActivityToParent(payload) {
-  return wrapApi_(() => SubActivityController.convertSubActivityToParent(payload || {}));
-}
-
-function syncExistingPhysicalFiles(payload) {
-  return wrapApi_(() => ArchiveController.syncExistingPhysicalFiles(payload || {}));
-}
-
-function cleanupOrphanedLainLainSheets(payload) {
-  return wrapApi_(() => SubActivityController.cleanupOrphanedLainLainSheets(payload || {}));
-}
-
-function sortSubActivityByDate(payload) {
-  return wrapApi_(() => SubActivityController.sortSubActivityByDate(payload || {}));
-}
-
-function cleanupAllOrphanedSheets(payload) {
-  return wrapApi_(() => SubActivityController.cleanupAllOrphanedSheets(payload || {}));
-}
-

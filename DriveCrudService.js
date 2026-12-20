@@ -97,7 +97,9 @@ const DriveCrudImpl_ = {
         const folder = DriveApp.getFolderById(folderId);
         currentDto = this.folderToDto(folder);
         parentDto = getFirstParentFolder_(folder);
-      } catch (_) {}
+      } catch (fallbackErr) {
+        console.warn('Fallback metadata folder load failed:', fallbackErr);
+      }
     }
 
     return {

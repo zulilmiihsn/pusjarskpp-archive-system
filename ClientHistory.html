@@ -81,7 +81,7 @@
         const rowStr = button.dataset.row;
         const row = JSON.parse(decodeURIComponent(rowStr));
         button.disabled = true;
-        var delDraftToast = showProcessToast('Menghapus draf...', true);
+        const delDraftToast = showProcessToast('Menghapus draf...', true);
         try {
           await api('deleteDraft', { archiveId: row.archive_id, year: row.year });
           if (delDraftToast) removeToast(delDraftToast);
@@ -125,7 +125,7 @@
         const rowStr = button.dataset.row;
         const row = JSON.parse(decodeURIComponent(rowStr));
         button.disabled = true;
-        var delArchiveToast = showProcessToast('Menghapus arsip...', true);
+        const delArchiveToast = showProcessToast('Menghapus arsip...', true);
         try {
           const result = await api('trashArchiveFile', { fileId: row.final_file_id, year: row.year });
           if (delArchiveToast) removeToast(delArchiveToast);

@@ -1,8 +1,8 @@
 <script>
   const _apiQueue = [];
   let _apiQueueRunning = false;
-  let _sessionToken = (function() {
-    try { return sessionStorage.getItem('pa_session_token') || localStorage.getItem('pa_session_token') || ''; } catch (e) { return ''; }
+  let _sessionToken = (function () {
+    try { return sessionStorage.getItem('pa_session_token') || localStorage.getItem('pa_session_token') || ''; } catch (e) { /* storage unavailable */ return ''; }
   })();
   let _authGeneration = 0;
 
@@ -19,7 +19,7 @@
         sessionStorage.removeItem('pa_session_token');
         localStorage.removeItem('pa_session_token');
       }
-    } catch (e) {}
+    } catch (e) { /* storage unavailable */ }
   }
   function clearSessionToken() {
     _sessionToken = '';
@@ -27,7 +27,7 @@
     try {
       sessionStorage.removeItem('pa_session_token');
       localStorage.removeItem('pa_session_token');
-    } catch (e) {}
+    } catch (e) { /* storage unavailable */ }
   }
 
   function api(name, payload, options) {
@@ -95,7 +95,7 @@
             if (response.success) {
               done(resolve, response.data);
             } else {
-              var srvErr = new Error(response.error || 'Terjadi kesalahan dari server');
+              const srvErr = new Error(response.error || 'Terjadi kesalahan dari server');
               srvErr.code = response.errorCode || 'UNKNOWN_ERROR';
               srvErr.requestId = response.requestId || '';
               handleSessionError_(srvErr);
@@ -122,10 +122,10 @@
   // scope Drive, atau permission resource bersifat nonfatal.
   function handleSessionError_(error) {
     if (isAccessDeniedError_(error)) return;
-    var isAuthErr = error && error.code === 'AUTH_ERROR';
+    const isAuthErr = error && error.code === 'AUTH_ERROR';
     if (!isAuthErr) {
       // Fallback for native google script failures
-      var msg = error && (error.message || error) ? String(error.message || error).toLowerCase() : '';
+      const msg = error && (error.message || error) ? String(error.message || error).toLowerCase() : '';
       if (msg.indexOf('sesi login') === -1 && msg.indexOf('sesi telah berakhir') === -1) return;
     }
     clearSessionToken();
@@ -136,7 +136,7 @@
     const appShell = document.getElementById('app');
     if (appShell) appShell.classList.add('auth-pending');
     if (typeof showLoginModal === 'function' && !document.getElementById('login-modal-backdrop')) {
-      try { showLoginModal(); } catch (e) {}
+      try { showLoginModal(); } catch (e) { /* modal render suppressed */ }
     }
   }
 
@@ -183,203 +183,6 @@
     window.setTimeout(handler, 220); // fallback bila animationend tak terpicu
   }
 
-  let activePersistentToast = null;
-
-  function showToast(message, isPersistent) {
-    var container = document.getElementById('toast-container');
-    if (!container) return;
-
-    // Detect if this is a process toast
-    var isProcess = !!isPersistent;
-    
-    // Replace the active persistent toast if it exists
-    if (activePersistentToast && activePersistentToast.parentNode) {
-      removeToast(activePersistentToast);
-      activePersistentToast = null;
-    }
-
-    var toast = document.createElement('div');
-    toast.className = 'toast visible';
-    toast.style.display = 'flex';
-    toast.style.alignItems = 'center';
-    toast.style.justifyContent = 'space-between';
-    toast.style.gap = '12px';
-    
-    var textSpan = document.createElement('span');
-    textSpan.textContent = message;
-    textSpan.style.lineHeight = '1.5';
-    textSpan.style.flex = '1';
-    textSpan.style.wordBreak = 'break-word';
-    toast.appendChild(textSpan);
-
-    if (isProcess) {
-      toast.classList.add('is-persistent');
-      activePersistentToast = toast;
-    } else {
-      window.setTimeout(function () {
-        removeToast(toast);
-      }, 4000);
-    }
-    
-    container.appendChild(toast);
-    return toast;
-  }
-
-  function removeToast(toast) {
-    if (!toast) return;
-    // Terima controller showProcessToast ({toast, success, error, hide}) maupun
-    // elemen toast langsung. Banyak pemanggil meneruskan controller; tanpa unwrap
-    // ini, toast.classList undefined dan melempar TypeError setelah operasi sukses.
-    if (!toast.classList && toast.toast) toast = toast.toast;
-    if (!toast || !toast.classList) return;
-    toast.classList.remove('visible');
-    if (toast === activePersistentToast) {
-      activePersistentToast = null;
-    }
-    window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 200);
-  }
-
-  function showProcessToast(message) {
-    var toast = showToast(message, true);
-    return {
-      toast: toast,
-      success: function(successMsg) {
-        removeToast(toast);
-        if (successMsg) showToast(successMsg, false);
-      },
-      error: function(errorMsg) {
-        removeToast(toast);
-        if (errorMsg) showToast(errorMsg, false);
-      },
-      hide: function() {
-        removeToast(toast);
-      }
-    };
-  }
-
-  /**
-   * Toast dengan progress step-by-step.
-   * @param {number} totalSteps - Jumlah total langkah
-   * @param {string} initialLabel - Label langkah pertama
-   * @returns {{advance: Function, complete: Function, error: Function, hide: Function}}
-   */
-  function showSteppedProcessToast(totalSteps, initialLabel) {
-    var container = document.getElementById('toast-container');
-    if (!container) return null;
-
-    if (activePersistentToast && activePersistentToast.parentNode) {
-      removeToast(activePersistentToast);
-      activePersistentToast = null;
-    }
-
-    var toast = document.createElement('div');
-    toast.className = 'toast toast-stepped visible';
-    toast.style.display = 'block';
-
-    // Persentase + label row
-    var headerRow = document.createElement('div');
-    headerRow.className = 'toast-stepped-header';
-
-    var pctCounter = document.createElement('span');
-    pctCounter.className = 'toast-step-counter';
-    pctCounter.textContent = '0%';
-
-    var stepLabel = document.createElement('span');
-    stepLabel.className = 'toast-step-label';
-    stepLabel.textContent = initialLabel;
-
-    headerRow.appendChild(pctCounter);
-    headerRow.appendChild(stepLabel);
-
-    // Progress bar
-    var progressTrack = document.createElement('div');
-    progressTrack.className = 'toast-progress-track';
-
-    var progressFill = document.createElement('div');
-    progressFill.className = 'toast-progress-fill';
-    progressFill.style.width = '0%';
-
-    progressTrack.appendChild(progressFill);
-
-    toast.appendChild(headerRow);
-    toast.appendChild(progressTrack);
-
-    toast.classList.add('is-persistent');
-    activePersistentToast = toast;
-    container.appendChild(toast);
-
-    // --- Simulasi progress persen yang merayap halus ---
-    // Tiap langkah punya batas lunak (langkah ke-n menuju ~n/steps), tapi disisakan
-    // sedikit ruang biar complete() yang menutup ke 100%. Bar terus bergerak (tidak
-    // lompat kaku per-step) dan melambat saat mendekati batas tiap langkah.
-    var steps = Math.max(1, totalSteps || 1);
-    var stepIndex = 1;
-    var displayPct = 0;
-    var done = false;
-    // Langkah awal naik cepat sampai ~70%; langkah TERAKHIR (tulis spreadsheet,
-    // bagian yang lama) merayap pelan dari situ menuju ~99% supaya tidak kesan macet.
-    function capFor(idx) {
-      if (idx >= steps) return 99;
-      return Math.round((idx / steps) * 70);
-    }
-    var capPct = capFor(stepIndex);
-
-    function render() {
-      progressFill.style.width = displayPct.toFixed(1) + '%';
-      pctCounter.textContent = Math.round(displayPct) + '%';
-    }
-
-    var timer = window.setInterval(function () {
-      if (done || displayPct >= capPct) return;
-      var isFinal = stepIndex >= steps;
-      var factor = isFinal ? 0.018 : 0.08; // langkah terakhir merayap lebih pelan
-      var floor = isFinal ? 0.08 : 0.25;
-      var delta = (capPct - displayPct) * factor;
-      if (delta < floor) delta = floor; // tetap merayap, jangan macet
-      displayPct += delta;
-      if (displayPct > capPct) displayPct = capPct;
-      render();
-    }, 80);
-
-    function stopTimer() { if (timer) { window.clearInterval(timer); timer = null; } }
-
-    render();
-
-    return {
-      toast: toast,
-      advance: function (label) {
-        stepIndex++;
-        if (stepIndex > steps) stepIndex = steps;
-        capPct = capFor(stepIndex);
-        if (label) stepLabel.textContent = label;
-      },
-      complete: function (successMsg) {
-        done = true;
-        stopTimer();
-        displayPct = 100;
-        progressFill.style.width = '100%';
-        progressFill.classList.add('toast-progress-complete');
-        pctCounter.textContent = '100%';
-        stepLabel.textContent = successMsg || 'Selesai';
-        // Tampilkan hasil di toast progress ini lalu fade — tanpa memunculkan
-        // toast kedua (biar notif selesai tidak dobel).
-        window.setTimeout(function () { removeToast(toast); }, 1600);
-      },
-      error: function (errorMsg) {
-        done = true;
-        stopTimer();
-        progressFill.classList.add('toast-progress-error');
-        removeToast(toast);
-        if (errorMsg) showToast(errorMsg, false);
-      },
-      hide: function () {
-        done = true;
-        stopTimer();
-        removeToast(toast);
-      }
-    };
-  }
-
   function esc(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;')
@@ -387,6 +190,19 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function safeUrl_(value, allowDataImage) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return '';
+    if (raw.charAt(0) === '/' && raw.charAt(1) !== '/') return raw;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (allowDataImage && /^(?:data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,|blob:)/i.test(raw)) return raw;
+    return '';
+  }
+
+  function safeImageUrl_(value) {
+    return safeUrl_(value, true);
   }
 
   function formatDateTime(value) {

@@ -1,0 +1,227 @@
+<script>
+  function bindDraftBanner() {
+    const restoreBtn = document.getElementById('restore-draft-btn');
+    const clearBtn = document.getElementById('clear-draft-btn');
+    if (!restoreBtn || !clearBtn) return;
+
+    restoreBtn.addEventListener('click', () => {
+      state.draftPrompted = true;
+      if (typeof restoreProcessStateFromLocal === 'function') {
+        restoreProcessStateFromLocal();
+      }
+      showToast('Draf berhasil dilanjutkan.');
+      renderProcess();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    clearBtn.addEventListener('click', () => {
+      state.draftPrompted = true;
+      if (typeof clearProcessStateFromLocal === 'function') {
+        clearProcessStateFromLocal();
+      }
+      // "Mulai Baru" membersihkan isi draf, bukan konteksnya: pertahankan
+      // kegiatan/sub/folder yang sedang dipilih agar render ulang konsisten.
+      if (state.draft) {
+        if (state.draft.activity && state.draft.activity.activity_id) {
+          state.preselectedActivityId = state.draft.activity.activity_id;
+        }
+        if (state.draft.subActivity && state.draft.subActivity.sub_activity_id) {
+          state.preselectedSubActivityId = state.draft.subActivity.sub_activity_id;
+        }
+        if (state.draft.targetFolderId) {
+          state.preselectedTargetFolderId = state.draft.targetFolderId;
+        }
+        if (state.draft.targetFolderName) {
+          state.preselectedTargetFolderName = state.draft.targetFolderName;
+        }
+        if (state.draft.folderBreadcrumb && state.draft.folderBreadcrumb.length) {
+          state.preselectedFolderBreadcrumb = state.draft.folderBreadcrumb.slice();
+        }
+      }
+      state.draft = null;
+      _parseResults = null;
+      _parseDone = false;
+      showToast('Memulai sesi baru.');
+      renderProcess();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  function bindBackButton() {
+    const btn = document.getElementById('back-to-archive-folder');
+    if (!btn || !state.draft || !state.draft.targetFolderId) return;
+    btn.addEventListener('click', () => {
+      setView('archive_folder', {
+        activityId: state.draft.activity ? state.draft.activity.activity_id : '',
+        subActivityId: state.draft.subActivity ? state.draft.subActivity.sub_activity_id : '',
+        folderId: state.draft.targetFolderId,
+        folderName: state.draft.targetFolderName,
+        folderBreadcrumb: state.draft.folderBreadcrumb || []
+      });
+    });
+  }
+
+  function bindProcessForm() {
+    const sel = document.getElementById('activity-id');
+    const subSel = document.getElementById('sub-activity-id');
+    if (!sel || !subSel) return;
+
+    const fillSubs = () => {
+      const activity = getActivity(sel.value);
+      const curId = state.draft && state.draft.subActivity ? state.draft.subActivity.sub_activity_id : null;
+      const subs = activity ? (activity.subActivities || []) : [];
+      subSel.innerHTML = subs.map(s => {
+        const selAttr = curId === s.sub_activity_id ? 'selected' : '';
+        return '<option value="' + esc(s.sub_activity_id) + '" ' + selAttr + '>' + esc(s.sub_activity_name) + '</option>';
+      }).join('');
+    };
+
+    sel.addEventListener('change', () => {
+      state.preselectedActivityId = null;
+      state.preselectedSubActivityId = null;
+      fillSubs();
+      updateDraft(true);
+      refreshMetadataReview();
+      applyArchiveMetadataDefaults_();
+      saveProcessStateToLocal();
+    });
+
+    subSel.addEventListener('change', () => {
+      state.preselectedSubActivityId = null;
+      updateDraft(true);
+      refreshMetadataReview();
+      applyArchiveMetadataDefaults_();
+      saveProcessStateToLocal();
+    });
+
+    fillSubs();
+    state.preselectedActivityId = null;
+    state.preselectedSubActivityId = null;
+    applyArchiveMetadataDefaults_();
+  }
+
+  function refreshMetadataReview() {
+    const section = document.getElementById('metadata-section');
+    const ctx = document.getElementById('target-context');
+    if (!section || !state.draft) return;
+
+    const catId = state.draft.activity ? state.draft.activity.activity_id : '';
+    const hints = CATEGORY_HINTS[catId] || {};
+
+    state.draft.metadata.lokasi_simpan = getCategoryLocation(state.draft);
+    updateFileName();
+
+    section.innerHTML = metadataReviewHtml(state.draft, hints);
+    bindMetadataReview();
+
+    if (ctx) {
+      ctx.innerHTML = processTargetContextHtml(state.draft);
+    }
+  }
+
+  let _kbdHandler = null;
+
+  function bindMetadataReview() {
+    if (!state.draft) return;
+
+    const fields = Array.from(document.querySelectorAll('[data-field]'));
+
+    fields.forEach(input => {
+      const handler = (event) => {
+        if (!state.draft) return;
+        const f = input.dataset.field;
+        state.draft.metadata[f] = input.value;
+        if (f === 'nomor_item_arsip' && event && event.isTrusted) state.draft.metadata._nomor_item_arsip_mode = 'MANUAL';
+        updateFileName();
+      };
+
+      input.addEventListener('input', handler);
+      input.addEventListener('change', handler);
+
+      if (input.dataset.field === 'nomor_item_arsip') {
+        const padInput = () => {
+          const val = input.value.trim();
+          if (val && !isNaN(val)) {
+            const num = parseInt(val, 10);
+            if (num >= 0) {
+              const padded = String(num).padStart(2, '0');
+              if (input.value !== padded) {
+                input.value = padded;
+                if (state.draft && state.draft.metadata) {
+                  state.draft.metadata[input.dataset.field] = padded;
+                  updateFileName();
+                }
+              }
+            }
+          }
+        };
+        input.addEventListener('change', padInput);
+        input.addEventListener('blur', padInput);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            let val = parseInt(input.value || '0', 10);
+            if (isNaN(val)) val = 0;
+            if (e.key === 'ArrowUp') val++;
+            if (e.key === 'ArrowDown') val = Math.max(0, val - 1);
+            const padded = String(val).padStart(2, '0');
+            input.value = padded;
+            if (state.draft && state.draft.metadata) {
+              state.draft.metadata[input.dataset.field] = padded;
+              updateFileName();
+            }
+          }
+        });
+      }
+
+      if (input.dataset.field === 'jumlah') {
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            let val = parseInt(input.value || '0', 10);
+            if (isNaN(val)) val = 0;
+            if (e.key === 'ArrowUp') val++;
+            if (e.key === 'ArrowDown') val = Math.max(0, val - 1);
+            input.value = String(val);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+      }
+
+      if (input.dataset.field === 'nomor_item_arsip') {
+        input.addEventListener('blur', function () {
+          validateFieldOnBlur_(input.dataset.field, input.value);
+        });
+      }
+
+      if (input.tagName === 'INPUT' && input.type !== 'select') {
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            const all = Array.from(document.querySelectorAll('[data-field]'));
+            const idx = all.indexOf(this);
+            if (idx < all.length - 1) {
+              const next = all[idx + 1];
+              next.focus();
+              if (next.tagName === 'INPUT' || next.tagName === 'TEXTAREA') {
+                try { next.select(); } catch (err) { console.warn('Select input skipped:', err); }
+              }
+            }
+          }
+        });
+      }
+    });
+
+    bindDatePicker_();
+
+    // Ctrl+S / Ctrl+Enter ditangani delegator keyboard global di ClientRouter.
+    if (_kbdHandler) { document.removeEventListener('keydown', _kbdHandler); _kbdHandler = null; }
+  }
+
+  window.refreshNomorItemArsip = function () {
+    if (!state.draft || state.editMode) return;
+    state.draft.metadata.nomor_item_arsip = '';
+    applyArchiveMetadataDefaults_();
+  };
+</script>

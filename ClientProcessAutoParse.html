@@ -1,0 +1,138 @@
+<script>
+  let _parseResults = null;
+  let _parseDone = false;
+  let _isParsing = false;
+
+  const AUTO_PARSE_BTN_INNER_HTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
+    + '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>'
+    + '<line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'
+    + '</svg>Bantu Isi Otomatis';
+
+  function triggerAutoParse_() {
+    if (!state.draft || !state.draft.sourceFile || !state.draft.sourceFile.id) return;
+    const parseFileId = state.draft.sourceFile.id;
+    const btn = document.getElementById('btn-auto-parse');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="modern-spinner" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:4px;"><span class="modern-spinner-ring"></span></span> Menganalisis...';
+    }
+    _isParsing = true;
+
+    const doParse = function (promise) {
+      promise
+        .then(function (result) {
+          if (!state.draft || !state.draft.sourceFile || state.draft.sourceFile.id !== parseFileId) return;
+          if (!result) throw new Error('Prefetch failed');
+          _isParsing = false;
+          if (result.skipped) {
+            showToast(result.skipReason || 'Tipe file tidak didukung untuk parsing otomatis.');
+            _parseResults = null;
+            _parseDone = true;
+            refreshFilePreview_();
+            return;
+          }
+          _parseDone = true;
+          const fields = result.fields || {};
+          const filledCount = autoFillParseFields_(fields);
+          if (filledCount > 0) {
+            result._filledCount = filledCount;
+            _parseResults = result;
+            showToast(filledCount + ' kolom terisi otomatis.');
+          } else {
+            _parseResults = null;
+          }
+          refreshFilePreview_();
+        })
+        .catch(function (error) {
+          if (!state.draft || !state.draft.sourceFile || state.draft.sourceFile.id !== parseFileId) return;
+          if (error && error.message === 'Prefetch failed' && window._prefetchPromise === promise) {
+            // Fallback to manual trigger if prefetch failed
+            window._prefetchPromise = null;
+            doParse(api('parseDocumentContent', { fileId: parseFileId }));
+            return;
+          }
+          _isParsing = false;
+          _parseDone = true;
+          _parseResults = null;
+          showToast('Gagal menganalisis dokumen. Isi form secara manual.');
+          refreshFilePreview_();
+        });
+    };
+
+    const parseAction = (window._prefetchPromise && window._prefetchFileId === parseFileId)
+      ? window._prefetchPromise
+      : api('parseDocumentContent', { fileId: parseFileId });
+
+    doParse(parseAction);
+  }
+
+  function findFormInput_(key) {
+    const input = document.querySelector('[data-field="' + key + '"]') || document.querySelector('[name="' + key + '"]');
+    if (input) return { input: input, key: key };
+    return null;
+  }
+
+  function setFieldValue_(input, key, value, highlight) {
+    if (state.draft && state.draft.metadata) state.draft.metadata[key] = value;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (key === 'jenis_naskah' && typeof syncJenisNaskahPills_ === 'function') {
+      syncJenisNaskahPills_(value);
+    }
+    if (highlight) input.classList.add('auto-parse-filled'); else input.classList.remove('auto-parse-filled');
+  }
+
+  window.selectJenisNaskah_ = function (val) {
+    const input = document.getElementById('meta-jenis_naskah');
+    if (input) {
+      input.value = val;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (state.draft && state.draft.metadata) {
+      state.draft.metadata.jenis_naskah = val;
+      state.draft.metadata._jenis_naskah_manual = true;
+      saveProcessStateToLocal();
+    }
+    syncJenisNaskahPills_(val);
+  };
+
+  window.syncJenisNaskahPills_ = function (val) {
+    const pills = document.querySelectorAll('.naskah-pill');
+    pills.forEach(function (pill) {
+      if (pill.getAttribute('data-val') === val) {
+        pill.classList.add('active');
+      } else {
+        pill.classList.remove('active');
+      }
+    });
+  };
+
+  function autoFillParseFields_(fields) {
+    let filledCount = 0;
+    const today = localCalendarDate_();
+    Object.keys(fields).forEach(function (key) {
+      const f = fields[key];
+      if (!f || !f.value) return;
+      const target = findFormInput_(key);
+      if (!target) return;
+      const isDefaultTanggal = (target.key === 'tanggal' && target.input.value === today);
+      const isDefaultJumlah = (target.key === 'jumlah' && target.input.value === '1');
+      const isDefaultTingkat = (target.key === 'tingkat_perkembangan' && target.input.value === 'Asli');
+      // Default konteks (kode JRA sub-kegiatan, akses Terbuka, Surat Masuk)
+      // bukan isian pengguna — hasil parse surat harus boleh menimpanya,
+      // terutama klasifikasi akses agar tidak downgrade dari suratnya.
+      const subForDefault = state.draft && state.draft.subActivity;
+      const isDefaultKode = (target.key === 'kode_klasifikasi' && subForDefault && target.input.value === subForDefault.default_kode_klasifikasi);
+      const isDefaultAkses = (target.key === 'klasifikasi_akses' && target.input.value === 'Terbuka');
+      if (target.key === 'jenis_naskah' && state.draft?.metadata?._jenis_naskah_manual) return;
+      const isDefaultJenis = (target.key === 'jenis_naskah' && target.input.value === 'Surat Masuk');
+      if (!state.editMode && target.input.value && !target.input.classList.contains('auto-parse-filled') && !isDefaultTanggal && !isDefaultJumlah && !isDefaultTingkat && !isDefaultKode && !isDefaultAkses && !isDefaultJenis) return;
+      setFieldValue_(target.input, target.key, f.value, true);
+      filledCount++;
+    });
+    updateFileName();
+    return filledCount;
+  }
+</script>

@@ -1,0 +1,112 @@
+<script>
+  function existingArchivePreviewHtml(result) {
+    const activityRows = (result.byActivity || [])
+      .filter(activity => activity.scannedRows || activity.missingSheets || activity.skippedExisting || activity.imported)
+      .map(activity => `
+        <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:12px; background:var(--surface);">
+          <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <strong>${esc(activity.activityName || activity.activityId || '-')}</strong>
+            <span class="small muted">Baris: ${esc(activity.scannedRows || 0)} · Akan masuk: ${esc(activity.imported || 0)} · Sudah ada: ${esc(activity.skippedExisting || 0)}</span>
+          </div>
+          ${(activity.subActivities || [])
+            .filter(sub => sub.scannedRows || sub.missingSheet || sub.skippedExisting)
+            .slice(0, 8)
+            .map(sub => `
+              <div class="small muted" style="display:flex; justify-content:space-between; gap:10px; margin-top:7px; padding-top:7px; border-top:1px solid var(--line);">
+                <span>${esc(sub.subActivityName || sub.subActivityId || '-')}</span>
+                <span>${sub.missingSheet ? 'Lembar tidak ditemukan' : ('pindai ' + esc(sub.scannedRows || 0) + ', masuk ' + esc(sub.importable || 0) + ', berkas tidak ditemukan ' + esc(sub.missingFileMatches || 0))}</span>
+              </div>
+            `).join('')}
+        </div>
+      `).join('');
+
+    return `
+      <div style="border:1px solid var(--accent-border); border-radius:var(--radius-md); padding:14px; margin-bottom:16px; background:var(--accent-light);">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap; margin-bottom:12px;">
+          <div>
+            <div style="font-weight:800; color:var(--text);">Pratinjau data lama tahun ${esc(result.year || '')}</div>
+            <div class="small muted" style="line-height:1.5;">Cek hasil ini sebelum konfirmasi. Baris yang sudah ada di log akan dilewati otomatis.</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn" id="clear-existing-preview">Tutup Pratinjau</button>
+            <button class="btn btn-primary" id="confirm-existing-adoption">Konfirmasi Adaptasi</button>
+          </div>
+        </div>
+        <div class="mapping-summary-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:12px;">
+          <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:10px; background:var(--surface);">
+            <div class="small muted">Baris dibaca</div><strong style="font-size:20px;">${esc(result.scannedRows || 0)}</strong>
+          </div>
+          <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:10px; background:var(--surface);">
+            <div class="small muted">Akan masuk</div><strong style="font-size:20px; color:var(--ok);">${esc(result.imported || 0)}</strong>
+          </div>
+          <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:10px; background:var(--surface);">
+            <div class="small muted">Sudah ada</div><strong style="font-size:20px; color:var(--warn);">${esc(result.skippedExisting || 0)}</strong>
+          </div>
+          <div style="border:1px solid var(--border); border-radius:var(--radius-md); padding:10px; background:var(--surface);">
+            <div class="small muted">Berkas tidak ditemukan</div><strong style="font-size:20px; color:var(--danger);">${esc(result.missingFileMatches || 0)}</strong>
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow:auto;">
+          ${activityRows || '<div class="empty">Belum ada baris data lama yang terdeteksi dari pemetaan saat ini.</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  function bindAdoptExistingArchives_() {
+    const previewButton = document.getElementById('preview-existing-archives');
+    if (previewButton) {
+      previewButton.addEventListener('click', async () => {
+        if (state.adoptExistingLoading) return;
+        try {
+          state.adoptExistingLoading = true;
+          state.adoptExistingPreview = null;
+          renderSettings();
+          showProcessToast('Mengecek lembar rincian yang ada...');
+          const result = await api('previewExistingArchives', {
+            year: (state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026
+          });
+          state.adoptExistingPreview = result;
+          state.adoptExistingLoading = false;
+          renderSettings();
+          showToast('Pratinjau selesai. Akan masuk: ' + (result.imported || 0) + ', sudah ada: ' + (result.skippedExisting || 0) + '.');
+        } catch (error) {
+          state.adoptExistingLoading = false;
+          renderSettings();
+          showToast(errorMessage(error));
+        }
+      });
+    }
+
+    const clearPreview = document.getElementById('clear-existing-preview');
+    if (clearPreview) {
+      clearPreview.addEventListener('click', () => {
+        state.adoptExistingPreview = null;
+        renderSettings();
+      });
+    }
+
+    const confirmAdoption = document.getElementById('confirm-existing-adoption');
+    if (confirmAdoption) {
+      confirmAdoption.addEventListener('click', async () => {
+        if (!state.adoptExistingPreview) return;
+        if (!await showConfirmModal('Daftarkan data lama yang terdeteksi ke Riwayat/Progres aplikasi? Berkas dan lembar lama tidak akan diubah.')) return;
+        try {
+          confirmAdoption.disabled = true;
+          showProcessToast('Mengadaptasi data lama ke aplikasi...');
+          const result = await api('adoptExistingArchives', {
+            year: (state.bootstrap.settings && state.bootstrap.settings.currentYear) || 2026
+          });
+          state.bootstrap = await api('getBootstrap', {});
+          state.adoptExistingPreview = null;
+          renderSettings();
+          showToast('Adaptasi selesai. Masuk: ' + (result.imported || 0) + ', dilewati: ' + (result.skippedExisting || 0) + ', baris dibaca: ' + (result.scannedRows || 0) + '.');
+        } catch (error) {
+          showToast(errorMessage(error));
+        } finally {
+          confirmAdoption.disabled = false;
+        }
+      });
+    }
+  }
+</script>

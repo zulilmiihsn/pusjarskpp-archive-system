@@ -1,0 +1,228 @@
+<script>
+  function themeSettingsTabHtml_() {
+    return `
+      <div style="margin-bottom: 24px; padding-left: 4px;">
+        <h2 class="section-title" style="font-size: 18px; font-weight: 800; letter-spacing: -0.02em;">Tema Warna Laci</h2>
+        <p class="section-subtitle">Atur preferensi visual untuk kartu laci kegiatan Anda.</p>
+      </div>
+      <div class="settings-section-card">
+        <div class="settings-section-header">
+          <h3 class="settings-section-title">
+            ${iconSvg('sliders')}
+            Skema Warna Laci Kegiatan
+          </h3>
+          <p class="settings-section-subtitle">Pilih tema warna kartu laci kegiatan yang sesuai dengan selera Anda untuk kenyamanan bekerja.</p>
+        </div>
+        <div class="theme-options-grid">
+          <div class="theme-option-card" data-theme="sleek">
+            <div class="theme-option-preview">
+              <span class="preview-dot" style="background:#10B981;"></span>
+              <span class="preview-dot" style="background:#F43F5E;"></span>
+              <span class="preview-dot" style="background:#F59E0B;"></span>
+              <span class="preview-dot" style="background:#8B5CF6;"></span>
+            </div>
+            <div class="theme-option-info">
+              <strong>Modern Profesional (Bawaan)</strong>
+              <span>Gradasi cerah, kontras tinggi dan profesional.</span>
+            </div>
+          </div>
+          <div class="theme-option-card" data-theme="earthy">
+            <div class="theme-option-preview">
+              <span class="preview-dot" style="background:#059669;"></span>
+              <span class="preview-dot" style="background:#C2410C;"></span>
+              <span class="preview-dot" style="background:#A16207;"></span>
+              <span class="preview-dot" style="background:#7E22CE;"></span>
+            </div>
+            <div class="theme-option-info">
+              <strong>Hangat Alami (Minimalis)</strong>
+              <span>Warna alam teduh, nyaman untuk mata bekerja lama.</span>
+            </div>
+          </div>
+          <div class="theme-option-card" data-theme="nordic">
+            <div class="theme-option-preview">
+              <span class="preview-dot" style="background:#0891B2;"></span>
+              <span class="preview-dot" style="background:#BE185D;"></span>
+              <span class="preview-dot" style="background:#B45309;"></span>
+              <span class="preview-dot" style="background:#4338CA;"></span>
+            </div>
+            <div class="theme-option-info">
+              <strong>Senja Nordik (Tenang)</strong>
+              <span>Kombinasi warna dingin, tenang dan eksklusif.</span>
+            </div>
+          </div>
+          <div class="theme-option-card" data-theme="custom">
+            <div class="theme-option-preview" id="custom-theme-preview-dots">
+              <span class="preview-dot" style="background:#ccc;"></span>
+              <span class="preview-dot" style="background:#ccc;"></span>
+              <span class="preview-dot" style="background:#ccc;"></span>
+              <span class="preview-dot" style="background:#ccc;"></span>
+            </div>
+            <div class="theme-option-info">
+              <strong>Warna Kustom</strong>
+              <span>Pilih bebas 32 pilihan warna untuk tiap laci.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function customThemeModalHtml_() {
+    return `
+      <div class="modal-backdrop" id="custom-theme-modal" style="display: none;">
+        <div class="modal-card" style="max-width:580px; padding:28px; background:var(--surface);">
+          <h3 style="margin:0 0 8px 0; font-size:18px; font-weight:800; text-align:center;">Pilih Warna Kustom</h3>
+          <p class="muted small" style="margin-bottom:20px; text-align:center;">Tentukan warna untuk tiap laci kegiatan. Anda bebas menentukan warna yang sama.</p>
+
+          <div class="custom-theme-categories">
+            <div class="category-color-item" data-cat="kepemimpinan">
+              <div class="category-color-preview" id="preview-color-kepemimpinan"></div>
+              <strong style="font-size:13.5px; margin-top:4px;">Laci 1</strong>
+              <div class="small muted">Kepemimpinan</div>
+            </div>
+            <div class="category-color-item" data-cat="latsar">
+              <div class="category-color-preview" id="preview-color-latsar"></div>
+              <strong style="font-size:13.5px; margin-top:4px;">Laci 2</strong>
+              <div class="small muted">Latsar/Prajabatan</div>
+            </div>
+            <div class="category-color-item" data-cat="teknis">
+              <div class="category-color-preview" id="preview-color-teknis"></div>
+              <strong style="font-size:13.5px; margin-top:4px;">Laci 3</strong>
+              <div class="small muted">Teknis/Fungsional</div>
+            </div>
+            <div class="category-color-item" data-cat="lain">
+              <div class="category-color-preview" id="preview-color-lain"></div>
+              <strong style="font-size:13.5px; margin-top:4px;">Laci 4</strong>
+              <div class="small muted">Kegiatan Lain</div>
+            </div>
+          </div>
+
+          <p class="muted small" style="margin-bottom:12px; font-weight:600; text-align:center;">Pilih warna dari palet di bawah untuk laci aktif:</p>
+          <div class="custom-theme-color-grid" id="custom-color-grid" style="margin-bottom:20px;"></div>
+
+          <div style="display:flex; justify-content:center; gap:12px; margin-top:24px;">
+            <button class="btn" id="custom-theme-cancel" style="min-width:100px;">Batal</button>
+            <button class="btn btn-primary" id="custom-theme-save" style="min-width:120px;">Simpan Tema</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindThemeSettings() {
+    const activeTheme = localStorage.getItem('portal_theme') || 'sleek';
+    const defaultCustomColors = '{"kepemimpinan":"#10B981","latsar":"#F43F5E","teknis":"#F59E0B","lain":"#8B5CF6"}';
+    const palette = [
+      '#EF4444', '#F97316', '#F59E0B', '#EAB308', '#84CC16', '#22C55E', '#10B981', '#14B8A6',
+      '#06B6D4', '#0EA5E9', '#3B82F6', '#6366F1', '#8B5CF6', '#A855F7', '#D946EF', '#EC4899',
+      '#F43F5E', '#78716C', '#737373', '#71717A', '#64748B', '#94A3B8', '#0F766E', '#1D4ED8',
+      '#4338CA', '#6D28D9', '#BE185D', '#9F1239', '#B45309', '#4D7C0F', '#047857', '#0369A1'
+    ];
+    let customColors = JSON.parse(localStorage.getItem('portal_custom_colors') || defaultCustomColors);
+    let activeCategory = 'kepemimpinan';
+
+    function renderCustomThemePreviewDots() {
+      const dots = document.querySelectorAll('#custom-theme-preview-dots .preview-dot');
+      if (dots.length === 4) {
+        dots[0].style.background = customColors.kepemimpinan;
+        dots[1].style.background = customColors.latsar;
+        dots[2].style.background = customColors.teknis;
+        dots[3].style.background = customColors.lain;
+      }
+    }
+
+    function openCustomThemeModal() {
+      const modal = document.getElementById('custom-theme-modal');
+      const grid = document.getElementById('custom-color-grid');
+
+      const updateModalUI = () => {
+        document.querySelectorAll('.category-color-item').forEach(el => {
+          el.classList.toggle('active', el.dataset.cat === activeCategory);
+          el.querySelector('.category-color-preview').style.background = customColors[el.dataset.cat];
+        });
+        grid.innerHTML = palette.map(color =>
+          `<div class="color-swatch ${customColors[activeCategory] === color ? 'selected' : ''}" style="background:${color}" data-color="${color}"></div>`
+        ).join('');
+        grid.querySelectorAll('.color-swatch').forEach(el => {
+          el.addEventListener('click', () => {
+            customColors[activeCategory] = el.dataset.color;
+            updateModalUI();
+          });
+        });
+      };
+
+      document.querySelectorAll('.category-color-item').forEach(el => {
+        el.addEventListener('click', () => {
+          activeCategory = el.dataset.cat;
+          updateModalUI();
+        });
+      });
+
+      updateModalUI();
+      modal.classList.remove('is-closing');
+      modal.style.display = 'grid';
+    }
+
+    document.querySelectorAll('.theme-option-card').forEach(card => {
+      const theme = card.dataset.theme;
+      card.classList.toggle('active', theme === activeTheme);
+
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.theme-option-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+        localStorage.setItem('portal_theme', theme);
+
+        if (theme === 'custom') {
+          showToast('Tema Kustom dipilih. Silakan atur warna.');
+          openCustomThemeModal();
+        } else {
+          document.documentElement.className = 'theme-' + theme;
+          document.querySelectorAll('style[data-custom-theme]').forEach(el => el.remove());
+          showToast('Tema warna laci berhasil diubah.');
+        }
+      });
+    });
+
+    renderCustomThemePreviewDots();
+
+    document.getElementById('custom-theme-cancel')?.addEventListener('click', () => {
+      customColors = JSON.parse(localStorage.getItem('portal_custom_colors') || defaultCustomColors);
+      hideElementAnimated(document.getElementById('custom-theme-modal'));
+    });
+
+    document.getElementById('custom-theme-save')?.addEventListener('click', () => {
+      localStorage.setItem('portal_custom_colors', JSON.stringify(customColors));
+      localStorage.setItem('portal_theme', 'custom');
+
+      document.querySelectorAll('.theme-option-card').forEach(c => c.classList.remove('active'));
+      document.querySelector('.theme-option-card[data-theme="custom"]').classList.add('active');
+      renderCustomThemePreviewDots();
+      hideElementAnimated(document.getElementById('custom-theme-modal'));
+
+      let styleEl = document.getElementById('custom-theme-style');
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'custom-theme-style';
+        styleEl.setAttribute('data-custom-theme', 'true');
+        document.head.appendChild(styleEl);
+      }
+
+      const cats = ['kepemimpinan', 'latsar', 'teknis', 'lain'];
+      let cssText = '.theme-custom {';
+      cats.forEach(c => {
+        const base = customColors[c];
+        cssText += `
+          --color-${c}-start: ${shadeColor(base, 20)};
+          --color-${c}-end: ${base};
+          --color-${c}-border: ${shadeColor(base, -20)};
+          --color-${c}-rgb: ${hexToRgb(base)};
+          --color-${c}-text: ${shadeColor(base, -40)};
+        `;
+      });
+      cssText += '}';
+      styleEl.innerHTML = cssText;
+      document.documentElement.className = 'theme-custom';
+      showToast('Tema Custom berhasil diterapkan.');
+    });
+  }
+</script>

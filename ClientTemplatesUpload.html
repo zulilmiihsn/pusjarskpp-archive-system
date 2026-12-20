@@ -1,0 +1,207 @@
+<script>
+  function templateUploadModalHtml(data) {
+    return `
+      <div id="tpl-upload-modal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card template-modal-card">
+          <div class="modal-header">
+            <h3 class="section-title">Unggah Templat</h3>
+            <button class="btn icon-btn" id="tpl-upload-close" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div class="form-field">
+              <label>Pilih Berkas</label>
+              <div class="dropzone" id="tpl-upload-dropzone" style="min-height: 140px; padding: 20px;">
+                <input id="tpl-upload-file" type="file" accept=".pdf,.doc,.docx" style="display: none;">
+                <div class="dropzone-content" style="pointer-events: none;">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin: 0 auto 12px; color: var(--accent);"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                  <div style="font-size: 14px; font-weight: 600; color: var(--text);">Klik atau seret berkas ke sini</div>
+                  <div style="font-size: 12px; color: var(--muted); margin-top: 6px;" id="tpl-upload-filename-display">Mendukung: PDF, DOC, DOCX. Mendukung semua ukuran berkas.</div>
+                </div>
+              </div>
+            </div>
+            <div class="form-field mt-12">
+              <label for="tpl-upload-name">Nama Templat</label>
+              <input id="tpl-upload-name" type="text" placeholder="Contoh: Template Undangan Narasumber">
+            </div>
+            <div class="form-field mt-12">
+              <div class="template-inline-label-row">
+                <label for="tpl-upload-cat">Kategori</label>
+                <button class="template-link-btn" id="tpl-upload-create-cat" type="button">Buat kategori baru</button>
+              </div>
+              <select id="tpl-upload-cat">
+                <option value="">Tanpa Kategori</option>
+                ${getRealTemplateCategories(data).map(function (category) {
+                  return '<option value="' + esc(category.id) + '">' + esc(category.name) + '</option>';
+                }).join('')}
+              </select>
+            </div>
+            <div class="button-row mt-20 justify-end">
+              <button class="btn" id="tpl-upload-cancel">Batal</button>
+              <button class="btn btn-primary" id="tpl-upload-submit" disabled>Unggah</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openUploadModal(preselectedCategoryId) {
+    const modal = document.getElementById('tpl-upload-modal');
+    if (!modal) return;
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+    document.getElementById('tpl-upload-file').value = '';
+    document.getElementById('tpl-upload-name').value = '';
+    document.getElementById('tpl-upload-cat').value = preselectedCategoryId || '';
+    document.getElementById('tpl-upload-submit').disabled = true;
+    document.getElementById('tpl-upload-name').focus();
+  }
+
+  function closeUploadModal() {
+    const modal = document.getElementById('tpl-upload-modal');
+    if (modal) hideElementAnimated(modal);
+  }
+
+  function bindUploadEvents(categories) {
+    const modal = document.getElementById('tpl-upload-modal');
+    if (!modal) return;
+
+    document.getElementById('tpl-upload-close').onclick = closeUploadModal;
+    document.getElementById('tpl-upload-cancel').onclick = closeUploadModal;
+    modal.onclick = function (event) { if (event.target === modal) closeUploadModal(); };
+
+    const fileInput = document.getElementById('tpl-upload-file');
+    const nameInput = document.getElementById('tpl-upload-name');
+    const catSelect = document.getElementById('tpl-upload-cat');
+    const submitBtn = document.getElementById('tpl-upload-submit');
+
+    const dropzone = document.getElementById('tpl-upload-dropzone');
+    const filenameDisplay = document.getElementById('tpl-upload-filename-display');
+
+    if (dropzone) {
+      dropzone.onclick = function () { fileInput.click(); };
+      dropzone.ondragover = function (e) { e.preventDefault(); dropzone.classList.add('dropzone-over'); };
+      dropzone.ondragleave = function (e) { e.preventDefault(); dropzone.classList.remove('dropzone-over'); };
+      dropzone.ondrop = function (e) {
+        e.preventDefault();
+        dropzone.classList.remove('dropzone-over');
+        if (e.dataTransfer.files && e.dataTransfer.files.length) {
+          fileInput.files = e.dataTransfer.files;
+          fileInput.dispatchEvent(new Event('change'));
+        }
+      };
+    }
+
+    fileInput.addEventListener('change', function () {
+      if (fileInput.files && fileInput.files[0]) {
+        if (!nameInput.value) nameInput.value = fileInput.files[0].name;
+        if (filenameDisplay) filenameDisplay.textContent = fileInput.files[0].name;
+      } else {
+        if (filenameDisplay) filenameDisplay.textContent = 'Mendukung: PDF, DOC, DOCX. Mendukung semua ukuran berkas.';
+      }
+      submitBtn.disabled = !(fileInput.files && fileInput.files[0]);
+    });
+
+    document.getElementById('tpl-upload-create-cat')?.addEventListener('click', function () {
+      closeUploadModal();
+      openCategoryFormModal(null, 'upload');
+    });
+
+    async function uploadTemplateResumable(file, targetName, catFolderId) {
+      const totalSize = file.size;
+      showProcessToast('Menyiapkan upload besar (' + (totalSize / 1024 / 1024).toFixed(1) + ' MB)...');
+
+      const session = await api('initTemplateResumableUpload', {
+        name: targetName,
+        mimeType: file.type || '',
+        totalSize: totalSize,
+        categoryFolderId: catFolderId || ''
+      });
+
+      const CHUNK = 8 * 1024 * 1024;
+      let startByte = 0;
+
+      while (startByte < totalSize) {
+        const endByte = Math.min(startByte + CHUNK, totalSize);
+        const chunk = file.slice(startByte, endByte);
+
+        const chunkBase64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => {
+            const d = r.result;
+            resolve(d.indexOf(',') >= 0 ? d.split(',')[1] : d);
+          };
+          r.onerror = reject;
+          r.readAsDataURL(chunk);
+        });
+
+        const result = await api('uploadResumableChunk', {
+          sessionUrl: session.sessionUrl,
+          chunk: chunkBase64,
+          startByte: startByte,
+          totalSize: totalSize
+        });
+
+        if (result.done) {
+          return result;
+        }
+        startByte = result.nextByte;
+        const pct = Math.round(startByte / totalSize * 100);
+        showProcessToast('Mengunggah... ' + pct + '%');
+      }
+      throw new Error('Upload besar gagal.');
+    }
+
+    submitBtn.addEventListener('click', async function () {
+      if (!fileInput.files || !fileInput.files[0]) {
+        showToast('Pilih berkas terlebih dahulu.');
+        return;
+      }
+      const file = fileInput.files[0];
+
+      let targetName = nameInput.value.trim() || file.name;
+      const origExt = (file.name.match(/\.[a-z0-9]+$/i) || [''])[0];
+      if (origExt && !targetName.match(/\.[a-z0-9]+$/i)) targetName += origExt;
+      const catFolderId = catSelect.value;
+
+      submitBtn.disabled = true;
+      try {
+        if (file.size > 10 * 1024 * 1024) {
+          await uploadTemplateResumable(file, targetName, catFolderId);
+          showToast('Templat berhasil diupload.');
+          closeUploadModal();
+          await reloadTpl();
+          return;
+        }
+
+        showProcessToast('Mengupload...');
+        const reader = new FileReader();
+        reader.onload = async function () {
+          try {
+            const payload = {
+              name: targetName,
+              mimeType: file.type || '',
+              dataUrl: reader.result
+            };
+            if (catFolderId) payload.categoryFolderId = catFolderId;
+            const result = await api('uploadTemplate', payload);
+            showToast('Templat "' + result.name + '" berhasil diupload.');
+            closeUploadModal();
+            await reloadTpl();
+          } catch (e) {
+            showToast('Gagal upload: ' + (e.message || String(e)));
+            submitBtn.disabled = false;
+          }
+        };
+        reader.onerror = function () {
+          showToast('Gagal baca berkas.');
+          submitBtn.disabled = false;
+        };
+        reader.readAsDataURL(file);
+      } catch (e) {
+        showToast('Gagal: ' + (e.message || String(e)));
+        submitBtn.disabled = false;
+      }
+    });
+  }
+</script>

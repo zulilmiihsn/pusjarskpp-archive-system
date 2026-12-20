@@ -1,0 +1,232 @@
+<script>
+  let _currentEditSub = null;
+  let _currentMetadataLocks = {};
+
+  const SVG_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>';
+  const SVG_UNLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>';
+
+  function lockFieldHtml_(inputId, label, lockBtnId, lockField, placeholder) {
+    return `
+      <div class="form-field" style="margin:0;">
+        <label for="${inputId}">
+          <span>${label}</span>
+          <button class="metadata-lock-btn" id="${lockBtnId}" type="button" onclick="toggleLock_('${lockField}')">${SVG_LOCK}</button>
+        </label>
+        <input type="text" id="${inputId}" placeholder="${placeholder}" autocomplete="off">
+      </div>
+    `;
+  }
+
+  function editSubModalHtml_() {
+    return `
+      <div id="rename-sub-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card" style="width: min(520px, 100%);">
+          <div class="modal-header">
+            <h3 class="section-title">Edit Sub-kegiatan</h3>
+            <button class="btn icon-btn" id="btn-cancel-rename-sub-icon" onclick="closeEditSubModal()" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <p class="small muted mb-16">Ubah identitas dan metadata sub-kegiatan sebagai satu paket. Perubahan akan disinkronkan ke folder Drive, lembar rincian, dan baris rangkuman.</p>
+
+            <div class="form-field">
+              <label for="rename-sub-name">Nama folder Drive</label>
+              <input type="text" id="rename-sub-name">
+            </div>
+            <div class="form-field mt-12">
+              <label for="rename-sub-formal-name">Nama formal di rangkuman</label>
+              <input type="text" id="rename-sub-formal-name">
+            </div>
+            <div class="form-field mt-12">
+              <label for="rename-sub-sheet-name">Lembar rincian</label>
+              <input type="text" id="rename-sub-sheet-name">
+            </div>
+
+            <div style="position: relative;">
+              <fieldset id="rename-sub-metadata-section" style="border: none; padding: 0; margin: 0; min-width: 0; transition: opacity 0.2s ease;">
+                <hr style="margin: 18px 0; border: none; border-top: 1px solid var(--border);">
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px;" class="mt-12">
+                  ${lockFieldHtml_('rename-sub-nomor-berkas', 'Nomor Berkas', 'btn-lock-nomorBerkas', 'nomorBerkas', 'Otomatis')}
+                  ${lockFieldHtml_('rename-sub-kode-klasifikasi', 'Kode Klasifikasi', 'btn-lock-kodeKlasifikasi', 'kodeKlasifikasi', 'Misal: PDP.07.1')}
+                  ${lockFieldHtml_('rename-sub-jumlah', 'Jumlah', 'btn-lock-jumlah', 'jumlah', 'Otomatis')}
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;" class="mt-12">
+                  <div class="form-field" style="margin:0;">
+                    <label for="rename-sub-kurun-start">
+                      <span>Kurun Waktu Mulai</span>
+                      <button class="metadata-lock-btn" id="btn-lock-kurun" type="button" onclick="toggleLock_('kurunWaktu')">${SVG_LOCK}</button>
+                    </label>
+                    <input type="date" id="rename-sub-kurun-start" autocomplete="off">
+                  </div>
+                  <div class="form-field" style="margin:0;">
+                    <label for="rename-sub-kurun-end">Kurun Waktu Selesai</label>
+                    <input type="date" id="rename-sub-kurun-end" autocomplete="off">
+                  </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px;" class="mt-12">
+                  ${lockFieldHtml_('rename-sub-no-filing-cabinet', 'No. FC', 'btn-lock-filingCabinet', 'filingCabinet', 'Otomatis')}
+                  ${lockFieldHtml_('rename-sub-no-laci', 'Nomor Laci', 'btn-lock-noLaci', 'noLaci', 'Otomatis')}
+                  ${lockFieldHtml_('rename-sub-no-folder', 'Nomor Folder', 'btn-lock-noFolder', 'noFolder', 'Otomatis')}
+                </div>
+                <div class="form-field mt-12">
+                  <label for="rename-sub-klasifikasi-akses">
+                    <span>Keamanan &amp; Akses Arsip</span>
+                    <button class="metadata-lock-btn" id="btn-lock-akses" type="button" onclick="toggleLock_('akses')">${SVG_LOCK}</button>
+                  </label>
+                  <select id="rename-sub-klasifikasi-akses">
+                    <option value="Terbuka">Terbuka</option>
+                    <option value="Terbatas">Terbatas</option>
+                    <option value="Rahasia">Rahasia</option>
+                  </select>
+                </div>
+                <div class="form-field mt-12">
+                  <label for="rename-sub-keterangan">Keterangan <span class="muted small">(opsional)</span></label>
+                  <input type="text" id="rename-sub-keterangan" placeholder="Keterangan tambahan..." autocomplete="off">
+                </div>
+              </fieldset>
+              <div id="rename-sub-metadata-spinner" style="display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; align-items: center; justify-content: center; pointer-events: none; z-index: 10;">
+                <div class="modern-spinner"><div class="modern-spinner-ring"></div></div>
+              </div>
+            </div>
+            <div class="button-row mt-24 justify-end">
+              <button class="btn" onclick="closeEditSubModal()">Batal</button>
+              <button class="btn btn-primary" id="btn-submit-rename-sub" onclick="submitEditSub()">Simpan Sub-kegiatan</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function ensureEditSubModal_() {
+    let modal = document.getElementById('rename-sub-modal');
+    if (modal) return modal;
+    const host = document.createElement('div');
+    host.innerHTML = editSubModalHtml_().trim();
+    modal = host.firstElementChild;
+    if (modal && document.body) document.body.appendChild(modal);
+    return modal;
+  }
+
+  function openEditSubModal(activity, sub, forceParentName) {
+    _currentEditSub = { activity: activity, sub: sub, forceParentName: forceParentName };
+    const isAddMode = !sub;
+    try {
+      _currentMetadataLocks = sub && sub.metadata_locks ? JSON.parse(sub.metadata_locks) : {};
+    } catch (e) {
+      // Invalid metadata_locks JSON falls back to default locked state
+      _currentMetadataLocks = {};
+    }
+    const renameModal = ensureEditSubModal_();
+    const renameInput = document.getElementById('rename-sub-name');
+    const renameFormalInput = document.getElementById('rename-sub-formal-name');
+    const renameSheetInput = document.getElementById('rename-sub-sheet-name');
+    const renameNoFolderInput = document.getElementById('rename-sub-no-folder');
+
+    renameInput.value = sub ? (sub.sub_activity_name || '') : '';
+    if (renameFormalInput) renameFormalInput.value = sub ? (sub.formal_archive_name || sub.effective_formal_archive_name || sub.sub_activity_name || '') : '';
+    if (renameSheetInput) renameSheetInput.value = sub ? (sub.target_sheet_name || sub.effective_target_sheet_name || sub.sub_activity_name || '') : '';
+    if (renameNoFolderInput) renameNoFolderInput.value = sub ? (sub.no_folder || '') : '';
+
+    ['rename-sub-nomor-berkas', 'rename-sub-kode-klasifikasi', 'rename-sub-kurun-start', 'rename-sub-kurun-end',
+      'rename-sub-no-filing-cabinet', 'rename-sub-no-laci', 'rename-sub-keterangan', 'rename-sub-jumlah'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const aksesEl = document.getElementById('rename-sub-klasifikasi-akses');
+    if (aksesEl) aksesEl.value = 'Terbatas';
+
+    const titleEl = renameModal.querySelector('.modal-header .section-title');
+    if (titleEl) titleEl.textContent = isAddMode ? 'Tambah Sub-kegiatan' : 'Edit Sub-kegiatan';
+    const submitBtn = document.getElementById('btn-submit-rename-sub');
+    if (submitBtn) submitBtn.textContent = isAddMode ? 'Buat Sub-kegiatan' : 'Simpan Sub-kegiatan';
+    if (isAddMode && forceParentName) {
+      _currentEditSub.forceParentName = forceParentName;
+    }
+
+    renameModal.classList.remove('is-closing');
+    renameModal.style.display = 'grid';
+    renameInput.focus();
+
+    // Seragamkan field tanggal Kurun Waktu jadi date picker custom (bahasa Indonesia).
+    upgradeDateInput_('rename-sub-kurun-start');
+    upgradeDateInput_('rename-sub-kurun-end');
+    syncDateDisplay_('rename-sub-kurun-start');
+    syncDateDisplay_('rename-sub-kurun-end');
+
+    ['kurunWaktu', 'akses', 'jumlah', 'nomorBerkas', 'kodeKlasifikasi', 'filingCabinet', 'noLaci', 'noFolder'].forEach(function (f) {
+      updateLockUI_(f, _currentMetadataLocks[f] !== false);
+    });
+
+    setMetadataSectionLoading_(true);
+    if (!isAddMode) {
+      loadEditSubDefaults_(activity, sub);
+    } else {
+      setMetadataSectionLoading_(false);
+    }
+  }
+
+  function setMetadataSectionLoading_(isLoading) {
+    const section = document.getElementById('rename-sub-metadata-section');
+    if (section) {
+      section.disabled = isLoading;
+      section.style.opacity = isLoading ? '0.4' : '1';
+    }
+    const submitBtn = document.getElementById('btn-submit-rename-sub');
+    if (submitBtn) submitBtn.disabled = isLoading;
+    const spinner = document.getElementById('rename-sub-metadata-spinner');
+    if (spinner) spinner.style.display = isLoading ? 'flex' : 'none';
+  }
+
+  async function loadEditSubDefaults_(activity, sub) {
+    try {
+      const year = state.bootstrap.settings.currentYear;
+      const res = await api('getArchiveMetadataDefaults', {
+        year: year, activityId: activity.activity_id, subActivityId: sub.sub_activity_id
+      });
+      const meta = res && res.metadata ? res.metadata : {};
+      const nEl = document.getElementById('rename-sub-nomor-berkas');
+      const kEl = document.getElementById('rename-sub-kode-klasifikasi');
+      const ksEl = document.getElementById('rename-sub-kurun-start');
+      const keEl = document.getElementById('rename-sub-kurun-end');
+      const cfEl = document.getElementById('rename-sub-no-filing-cabinet');
+      const lEl = document.getElementById('rename-sub-no-laci');
+      const aEl = document.getElementById('rename-sub-klasifikasi-akses');
+      const ketEl = document.getElementById('rename-sub-keterangan');
+      const jEl = document.getElementById('rename-sub-jumlah');
+      const nfEl = document.getElementById('rename-sub-no-folder');
+
+      if (nEl) nEl.value = meta.no_berkas || sub.sort_order || '';
+      if (kEl) kEl.value = meta.kode_klasifikasi || sub.default_kode_klasifikasi || '';
+      const kurunParts = String(meta.kurun_waktu || '').trim().split(/\s+-\s+/);
+      if (ksEl) ksEl.value = parseKurunDate_(kurunParts[0] || '');
+      if (keEl) keEl.value = parseKurunDate_(kurunParts[1] || '');
+      syncDateDisplay_(ksEl); syncDateDisplay_(keEl);
+      if (cfEl) cfEl.value = meta.no_filing_cabinet || '';
+      if (lEl) lEl.value = meta.no_laci || (activity ? activity.laci_no : '') || '';
+      if (aEl && meta.klasifikasi_akses) aEl.value = meta.klasifikasi_akses;
+      if (ketEl) ketEl.value = meta.ket || '';
+      if (jEl) jEl.value = meta.jumlah || '';
+      if (nfEl && !nfEl.value) nfEl.value = meta.no_folder || sub.no_folder || '';
+    } catch (e) {
+      // Metadata defaults are optional; keep empty defaults when fetch fails
+    } finally {
+      setMetadataSectionLoading_(false);
+    }
+  }
+
+  function parseKurunDate_(text) {
+    const val = String(text || '').trim();
+    if (!val) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+    const months = { januari: '01', februari: '02', maret: '03', april: '04', mei: '05', juni: '06', juli: '07', agustus: '08', september: '09', oktober: '10', november: '11', desember: '12' };
+    const m = val.toLowerCase().match(/^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/);
+    if (!m || !months[m[2]]) return '';
+    return m[3] + '-' + months[m[2]] + '-' + String(m[1]).padStart(2, '0');
+  }
+
+  function closeEditSubModal() {
+    hideElementAnimated(document.getElementById('rename-sub-modal'));
+    _currentEditSub = null;
+  }
+</script>

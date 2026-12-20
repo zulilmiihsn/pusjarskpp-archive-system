@@ -1,0 +1,223 @@
+<script>
+  function convertParentModalHtml_(context) {
+    return `
+      <div id="convert-parent-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h3 class="section-title">Ubah Menjadi Folder Induk</h3>
+            <button class="btn icon-btn" id="btn-cancel-convert-icon" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div style="background: #FEF2F2; color: #991B1B; padding: 12px; border-radius: var(--radius-sm); border: 1px solid #F87171; margin-bottom: 16px;" class="small">
+              <strong>Peringatan!</strong> Melakukan ini akan membuat <strong>${esc(context.subActivity.sub_activity_name)}</strong> menjadi folder induk biasa. Seluruh arsip, dokumen, dan data sheet miliknya saat ini akan <strong>dipindahtangankan</strong> ke sub-kegiatan baru di bawah ini.
+            </div>
+            <p class="small muted mb-16">Masukkan nama sub-kegiatan penerus (anak baru).</p>
+            <div class="form-field">
+              <label for="new-convert-sub-name">Nama Anak Baru (Penerus)</label>
+              <input type="text" id="new-convert-sub-name" placeholder="Contoh: Sesi Pagi">
+            </div>
+            <div class="button-row mt-24 justify-end">
+              <button class="btn" id="btn-cancel-convert">Batal</button>
+              <button class="btn btn-primary" id="btn-submit-convert" style="background: #DC2626; border-color: #DC2626;">Ya, Lanjutkan</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function archiveFolderModalHtml() {
+    return `
+      <div id="archive-folder-modal" class="modal-backdrop" style="display:none;">
+        <div class="modal-card" style="width: min(440px, 100%);">
+          <div class="modal-header">
+            <h3 class="section-title" id="archive-modal-title">Folder</h3>
+            <button class="btn icon-btn" id="archive-modal-close" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div class="form-field">
+              <label id="archive-modal-label" for="archive-modal-input">Nama</label>
+              <input id="archive-modal-input" type="text" autocomplete="off">
+            </div>
+            <div id="archive-sub-mapping-fields" style="display:none;">
+              <div class="form-field mt-12">
+                <label for="archive-sub-formal-name">Nama formal di rangkuman</label>
+                <input id="archive-sub-formal-name" type="text" autocomplete="off">
+              </div>
+              <div style="display:grid; grid-template-columns:minmax(0,1fr) 96px; gap:12px;" class="mt-12">
+                <div class="form-field" style="margin:0;">
+                  <label for="archive-sub-sheet-name">Lembar rincian</label>
+                  <input id="archive-sub-sheet-name" type="text" autocomplete="off">
+                </div>
+                <div class="form-field" style="margin:0;">
+                  <label for="archive-sub-no-folder">Nomor Folder</label>
+                  <input id="archive-sub-no-folder" type="text" autocomplete="off">
+                </div>
+              </div>
+              <details class="mt-12">
+                <summary class="small muted" style="cursor:pointer;">Opsi lanjutan</summary>
+                <div class="form-field mt-12">
+                  <label for="archive-sub-rekap-row">Baris rangkuman</label>
+                  <input id="archive-sub-rekap-row" type="text" placeholder="auto" autocomplete="off">
+                </div>
+                <div class="small muted mt-8">Kosongkan jika app boleh mencari baris dari nama formal atau nomor berkas.</div>
+              </details>
+            </div>
+            <div class="button-row justify-end mt-20">
+              <button class="btn" id="archive-modal-cancel">Batal</button>
+              <button class="btn btn-primary" id="archive-modal-submit">Simpan</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openArchiveFolderModal(options) {
+    const modal = document.getElementById('archive-folder-modal');
+    const title = document.getElementById('archive-modal-title');
+    const label = document.getElementById('archive-modal-label');
+    const input = document.getElementById('archive-modal-input');
+    const submit = document.getElementById('archive-modal-submit');
+    const cancel = document.getElementById('archive-modal-cancel');
+    const closeBtn = document.getElementById('archive-modal-close');
+    const mappingFields = document.getElementById('archive-sub-mapping-fields');
+    const formalInput = document.getElementById('archive-sub-formal-name');
+    const sheetInput = document.getElementById('archive-sub-sheet-name');
+    const noFolderInput = document.getElementById('archive-sub-no-folder');
+    const rekapRowInput = document.getElementById('archive-sub-rekap-row');
+    const context = getArchiveFolderContext();
+    if (!modal || !title || !label || !input || !submit || !cancel) return;
+
+    const isSubActivityEdit = options.mode === 'edit-sub-activity';
+    const sub = options.subActivity || {};
+    title.textContent = options.title;
+    label.textContent = options.label;
+    input.value = options.value || '';
+    submit.textContent = options.submitText || 'Simpan';
+    if (mappingFields) mappingFields.style.display = isSubActivityEdit ? 'block' : 'none';
+    if (formalInput) formalInput.value = isSubActivityEdit ? (sub.formal_archive_name || sub.effective_formal_archive_name || sub.sub_activity_name || '') : '';
+    if (sheetInput) sheetInput.value = isSubActivityEdit ? (sub.target_sheet_name || sub.effective_target_sheet_name || sub.sub_activity_name || '') : '';
+    if (noFolderInput) noFolderInput.value = isSubActivityEdit ? (sub.no_folder || '') : '';
+    if (rekapRowInput) rekapRowInput.value = isSubActivityEdit ? (sub.rekap_row_number || '') : '';
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+    window.setTimeout(() => input.focus(), 30);
+
+    const close = () => {
+      hideElementAnimated(modal);
+      submit.onclick = null;
+      cancel.onclick = null;
+      if (closeBtn) closeBtn.onclick = null;
+      modal.onclick = null;
+    };
+    cancel.onclick = close;
+    if (closeBtn) closeBtn.onclick = close;
+    modal.onclick = (event) => { if (event.target === modal) close(); };
+    submit.onclick = () => {
+      submitArchiveFolderModal_(options, context, {
+        input, submit, formalInput, sheetInput, noFolderInput, rekapRowInput, close
+      });
+    };
+  }
+
+  function archiveDocLinkModalHtml() {
+    return `
+      <div id="archive-doc-link-modal" class="modal-backdrop" style="display:none; z-index: 1000;">
+        <div class="modal-card" style="width: min(520px, 95dvw); display: flex; flex-direction: column;">
+          <div class="modal-header">
+            <h3 class="section-title" id="doc-link-modal-title">Tambah Dokumen</h3>
+            <button class="btn icon-btn" id="doc-link-modal-close" aria-label="Tutup">x</button>
+          </div>
+          <div class="panel-pad">
+            <div id="doc-link-modal-context" class="small mb-12" style="font-weight: 500;"></div>
+            <div class="form-field">
+              <label for="doc-link-modal-category">Pilih Kategori Dokumen</label>
+              <select id="doc-link-modal-category"></select>
+            </div>
+            <div class="form-field mt-12">
+              <label for="doc-link-modal-url">Tautan Google Drive</label>
+              <div class="drive-link-input" style="width: 100%;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 4.9"/>
+                  <path d="M14 11a5 5 0 0 0-7.1 0l-2.4 2.4a5 5 0 0 0 7.1 7.1L13 19.1"/>
+                </svg>
+                <input id="doc-link-modal-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Contoh: drive.google.com/..." style="width: 100%; border: none; outline: none; background: transparent;">
+              </div>
+              <div class="small muted mt-4">Pilih kategori dokumen dan tempel tautannya di atas.</div>
+            </div>
+            <div class="button-row justify-end mt-20">
+              <button class="btn" id="doc-link-modal-cancel">Batal</button>
+              <button class="btn btn-primary" id="doc-link-modal-submit">Simpan</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openArchiveDocLinkModal(options) {
+    let modal = document.getElementById('archive-doc-link-modal');
+    if (!modal) {
+      document.body.insertAdjacentHTML('beforeend', archiveDocLinkModalHtml());
+      modal = document.getElementById('archive-doc-link-modal');
+    }
+    const titleEl = document.getElementById('doc-link-modal-title');
+    const contextEl = document.getElementById('doc-link-modal-context');
+    const categorySelect = document.getElementById('doc-link-modal-category');
+    const urlInput = document.getElementById('doc-link-modal-url');
+    const submitBtn = document.getElementById('doc-link-modal-submit');
+    const cancelBtn = document.getElementById('doc-link-modal-cancel');
+    const closeBtn = document.getElementById('doc-link-modal-close');
+
+    titleEl.textContent = options.title || 'Tambah Dokumen';
+    contextEl.innerHTML = (options.contextParts || []).map(function (p) { return '<span>' + esc(p) + '</span>'; }).join('<span class="mx-4">/</span>');
+    urlInput.value = options.currentUrl || '';
+
+    categorySelect.innerHTML = '';
+    (options.allCategories || []).forEach(function (cat) {
+      const opt = document.createElement('option');
+      opt.value = cat.id;
+      opt.textContent = cat.name;
+      if (cat.name === options.categoryName) opt.selected = true;
+      categorySelect.appendChild(opt);
+    });
+
+    submitBtn.textContent = 'Simpan';
+    submitBtn.disabled = false;
+    modal.classList.remove('is-closing');
+    modal.style.display = 'grid';
+
+    window.setTimeout(function () { urlInput.focus(); }, 50);
+
+    const closeModal = function () {
+      hideElementAnimated(modal, function () {
+        submitBtn.onclick = null;
+        cancelBtn.onclick = null;
+        closeBtn.onclick = null;
+      });
+    };
+
+    const handleSubmit = function () {
+      const url = urlInput.value.trim();
+      if (!url) { showToast('Tautan Drive wajib diisi.'); return; }
+      if (!url.startsWith('http')) { showToast('Tautan harus berupa URL yang valid (http/https).'); return; }
+
+      const selectedId = categorySelect.value;
+      const selectedCat = (options.allCategories || []).find(function (c) { return c.id === selectedId; });
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan...';
+
+      closeModal();
+
+      if (typeof options.onSubmit === 'function') {
+        options.onSubmit(url, selectedCat);
+      }
+    };
+
+    cancelBtn.onclick = closeModal;
+    closeBtn.onclick = closeModal;
+    submitBtn.onclick = handleSubmit;
+  }
+</script>

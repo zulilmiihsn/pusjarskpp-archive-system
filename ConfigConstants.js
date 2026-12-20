@@ -145,7 +145,7 @@ const SUB_ACTIVITY_HEADERS = [
 
 const ACCOUNT_HEADERS = ['account_id', 'username', 'password_hash', 'role', 'display_name', 'is_active', 'created_at', 'updated_at'];
 
-/* ── Layout sheet Detail & Rekap (dipakai SpreadsheetService.gs + SheetHelpers.gs) ── */
+/* ── Layout sheet Detail & Rekap (dipakai SpreadsheetService.js + SheetHelpers.js) ── */
 
 const DETAIL_FIELD_ORDER = [
   'no_berkas',

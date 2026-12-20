@@ -1,3 +1,5 @@
+'use strict';
+
 module.exports = [
   {
     ignores: [
@@ -11,7 +13,7 @@ module.exports = [
       ecmaVersion: 2022,
       sourceType: 'script',
       globals: {
-        // Apps Script Core Services
+        // Apps Script Core Services & Advanced Services
         Logger: 'readonly',
         DriveApp: 'readonly',
         SpreadsheetApp: 'readonly',
@@ -31,8 +33,10 @@ module.exports = [
         FormApp: 'readonly',
         SlidesApp: 'readonly',
         Drive: 'readonly',
+        Sheets: 'readonly',
+        MimeType: 'readonly',
 
-        // Node.js test environment globals
+        // Node.js test & script environment globals
         console: 'readonly',
         process: 'readonly',
         require: 'readonly',
@@ -49,12 +53,13 @@ module.exports = [
     },
     rules: {
       'no-undef': 'off', // GAS scripts share a single flat global namespace across files
-      'no-redeclare': 'warn',
+      'no-redeclare': 'error',
       'no-constant-condition': ['error', { checkLoops: false }],
-      'no-empty': ['error', { allowEmptyCatch: true }],
-      'no-var': 'warn',
+      'no-empty': ['error', { allowEmptyCatch: false }],
+      'no-var': 'error',
       'prefer-const': ['warn', { destructuring: 'all' }],
-      'eqeqeq': ['error', 'always', { null: 'ignore' }]
+      'eqeqeq': ['error', 'always', { null: 'ignore' }],
+      'max-lines': ['error', { max: 300, skipBlankLines: false, skipComments: false }]
     }
   }
 ];

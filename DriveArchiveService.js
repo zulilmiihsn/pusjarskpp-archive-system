@@ -110,7 +110,9 @@ const DriveArchiveImpl_ = {
         existingShortcuts.files.forEach(f => {
           try {
             Drive.Files.update({ trashed: true }, f.id, null, { supportsAllDrives: true });
-          } catch (ignore) {}
+          } catch (e) {
+            console.warn('Failed to trash duplicate shortcut:', e);
+          }
         });
       }
 

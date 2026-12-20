@@ -1,0 +1,202 @@
+<script>
+  function getFieldsForActivity_(activityId) {
+    const data = state.bootstrap || {};
+    const activity = (data.activities || []).find(a => a.activity_id === activityId);
+    const src = activity && Array.isArray(activity.fields)
+      ? activity.fields
+      : (data.fields || []).filter(f => f.activity_id === activityId);
+    return ensureProcessRequiredFields_(
+      src.filter(f => f.is_visible_in_form === 'TRUE' || f.is_visible_in_form === true),
+      activityId
+    );
+  }
+
+  function ensureProcessRequiredFields_(fields, activityId) {
+    const result = fields.slice();
+    const byName = {};
+    result.forEach(f => {
+      byName[f.field_name] = f;
+      if (f.field_name === 'nomor_surat') {
+        f.is_required = 'TRUE';
+        f.spreadsheet_column_name = 'Nomor Surat';
+      }
+      if (f.field_name === 'jenis_naskah') {
+        f.input_type = 'select';
+        f.spreadsheet_column_name = 'Jenis Naskah';
+        f.is_visible_in_form = 'TRUE';
+      }
+      if (f.field_name === 'no_filing_cabinet') f.is_required = 'TRUE';
+      if (f.field_name === 'satuan') f.is_required = 'TRUE';
+    });
+    [
+      ['nomor_surat', 'Nomor Surat', true, 'text', 2.5],
+      ['jenis_naskah', 'Jenis Naskah', false, 'select', 2.8],
+      ['kepada', 'Kepada', false, 'text', 8.1],
+      ['dari', 'Dari', false, 'text', 8.2],
+      ['no_filing_cabinet', 'No Filing Cabinet', true, 'text', 9],
+      ['no_laci', 'No Laci', true, 'text', 10],
+      ['klasifikasi_akses', 'Klasifikasi Keamanan & Akses Arsip', true, 'select', 12]
+    ].forEach(item => {
+      if (byName[item[0]]) {
+        byName[item[0]].is_visible_in_form = 'TRUE';
+        return;
+      }
+      result.push({
+        field_id: activityId + '_' + item[0],
+        activity_id: activityId,
+        field_name: item[0],
+        spreadsheet_column_name: item[1],
+        is_required: item[2] ? 'TRUE' : 'FALSE',
+        default_value: item[0] === 'jenis_naskah' ? 'Surat Masuk' : '',
+        input_type: item[3],
+        sort_order: item[4],
+        is_visible_in_form: 'TRUE'
+      });
+    });
+    return result;
+  }
+
+  function orderMetadataFields_(fields) {
+    const preferred = [
+      'nomor_item_arsip', 'nomor_surat', 'kode_klasifikasi', 'tanggal', 'uraian_informasi_item', 'kepada', 'dari',
+      'tingkat_perkembangan', 'jumlah', 'satuan', 'no_filing_cabinet', 'no_laci', 'no_folder',
+      'klasifikasi_akses', 'ket', 'lokasi_simpan'
+    ];
+    return fields.slice().sort((a, b) => {
+      const ai = preferred.indexOf(a.field_name);
+      const bi = preferred.indexOf(b.field_name);
+      if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+      return (Number(a.sort_order) || 99) - (Number(b.sort_order) || 99);
+    });
+  }
+
+  const METADATA_TOOLTIPS = {
+    nomor_item_arsip: 'Nomor urut otomatis untuk item arsip di dalam folder ini.',
+    nomor_surat: 'Nomor item dari dokumen. Terisi otomatis dari nama file jika terbaca, tetapi tetap bisa dikoreksi manual.',
+    kode_klasifikasi: 'Kode arsip sesuai JRA, contoh: PD.07.1',
+    tanggal: 'Tanggal surat atau dokumen diterbitkan.',
+    uraian_informasi_item: 'Ringkasan isi atau perihal dari dokumen.',
+    kepada: 'Pihak tujuan surat (opsional, biarkan kosong jika tidak relevan).',
+    dari: 'Pihak pengirim surat (opsional, biarkan kosong jika tidak relevan).',
+    tingkat_perkembangan: 'Wujud dokumen: Asli (dokumen asli/elektronik bertanda tangan) atau Salinan (turunan/fotokopi/cetak).',
+    jumlah: 'Jumlah dokumen. Gunakan tombol + dan - atau ketik langsung.',
+    satuan: 'Satuan jumlah dokumen (Lembar, Berkas, dll).',
+    no_filing_cabinet: 'Nomor lemari arsip fisik tempat dokumen disimpan, contoh: FC-01',
+    no_laci: 'Nomor laci di dalam filing cabinet.',
+    no_folder: 'Nomor folder/map di dalam laci.',
+    klasifikasi_akses: 'Terbuka: dapat diakses semua. Terbatas: hanya unit terkait. Rahasia: akses terbatas pimpinan.',
+    ket: 'Informasi tambahan yang relevan dengan arsip.',
+    lokasi_simpan: 'Detail lokasi penyimpanan fisik atau digital.'
+  };
+
+  function metadataField(field, value, hints) {
+    const key = field.field_name;
+    const label = METADATA_LABELS[key] || field.spreadsheet_column_name || key;
+    const isRequired = field.is_required === 'TRUE' || field.is_required === true;
+    const required = isRequired ? ' required' : '';
+    const today = state.editMode ? '' : localCalendarDate_();
+    let current = value == null || value === '' ? (field.default_value || (key === 'tanggal' ? today : (key === 'klasifikasi_akses' ? 'Terbuka' : ''))) : value;
+    if (key === 'kode_klasifikasi' && value === '') current = '';
+    if (key === 'tanggal') {
+      current = normalizeDateToIso(state.editMode ? value : current);
+    }
+    if (key === 'nomor_item_arsip' && current && !isNaN(current)) {
+      current = String(Number(current)).padStart(2, '0');
+    }
+    const full = key === 'uraian_informasi_item' || key === 'lokasi_simpan';
+    const cls = 'form-field metadata-field metadata-field-' + key + (full ? ' full' : '');
+    const hint = getCategoryHint(
+      state.draft && state.draft.activity ? state.draft.activity.activity_id : '',
+      key
+    );
+    const hintHtml = '';
+    const safeKey = esc(key);
+    const safeCur = esc(current);
+    const safeHint = esc(hint || label);
+
+    const requiredMark = isRequired ? '<span class="required-dot" aria-hidden="true">*</span>' : '';
+    let labelHtml = '<label for="meta-' + safeKey + '" style="display:flex; align-items:center;"><span>' + esc(label) + requiredMark + '</span>'
+      + (METADATA_TOOLTIPS[key] ? '<span class="tooltip-trigger" title="">?<span class="tooltip-text">' + esc(METADATA_TOOLTIPS[key]) + '</span></span>' : '');
+
+    if (key === 'nomor_item_arsip') {
+      labelHtml += `
+        <svg id="spinner-${safeKey}" class="spinner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none; margin-left:8px; width:14px; height:14px; animation: spin 1s linear infinite;"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+        <button id="btn-refresh-${safeKey}" type="button" class="metadata-lock-btn" style="margin-left:auto;" onclick="window.refreshNomorItemArsip && window.refreshNomorItemArsip()" title="Refresh Nomor Item Arsip (Ambil nilai max terbaru)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+      `;
+    }
+
+    if (key === 'no_filing_cabinet' || key === 'no_laci' || key === 'no_folder') {
+      labelHtml += `
+        <button type="button" class="metadata-lock-btn" style="margin-left:auto;" onclick="
+          const input = document.getElementById('meta-${safeKey}');
+          if (input.hasAttribute('readonly')) {
+            input.removeAttribute('readonly');
+            input.focus();
+            this.innerHTML = '<svg viewBox=\\'0 0 24 24\\' fill=\\'none\\' stroke=\\'currentColor\\' stroke-width=\\'2.2\\' stroke-linecap=\\'round\\' stroke-linejoin=\\'round\\'><rect x=\\'3\\' y=\\'11\\' width=\\'18\\' height=\\'11\\' rx=\\'2\\' ry=\\'2\\'></rect><path d=\\'M7 11V7a5 5 0 0 1 9.9-1\\'></path></svg>';
+            this.title = 'Mode Manual. Klik untuk mengunci kembali.';
+          } else {
+            input.setAttribute('readonly', 'true');
+            this.innerHTML = '<svg viewBox=\\'0 0 24 24\\' fill=\\'none\\' stroke=\\'currentColor\\' stroke-width=\\'2.2\\' stroke-linecap=\\'round\\' stroke-linejoin=\\'round\\'><rect x=\\'3\\' y=\\'11\\' width=\\'18\\' height=\\'11\\' rx=\\'2\\' ry=\\'2\\'></rect><path d=\\'M7 11V7a5 5 0 0 1 10 0v4\\'></path></svg>';
+            this.title = 'Mode Otomatis. Klik untuk ubah manual.';
+          }
+        " title="Mode Otomatis. Klik untuk ubah manual.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+      `;
+    }
+    labelHtml += '</label>';
+
+    let inputHtml;
+    let extraAttrs = '';
+
+    if (key === 'no_filing_cabinet' || key === 'no_laci' || key === 'no_folder') {
+      inputHtml = `
+          <input type="text" id="meta-${safeKey}" data-field="${safeKey}" value="${safeCur}" placeholder="${safeHint}" readonly oninput="
+            if(window.state && window.state.draft) {
+              window.state.draft.metadata['${safeKey}'] = this.value;
+              delete window.state.draft.metadata['_${safeKey}_url'];
+              delete window.state.draft.metadata['_${safeKey}_path'];
+            }
+          " />
+      `;
+    } else if (key === 'uraian_informasi_item') {
+      inputHtml = '<textarea id="meta-' + safeKey + '" data-field="' + safeKey + '" placeholder="' + safeHint + '"' + required + '>' + safeCur + '</textarea>';
+    } else if (SELECT_OPTIONS[key]) {
+      const opts = SELECT_OPTIONS[key].map(function (o) {
+        return '<option value="' + esc(o) + '"' + (o === current ? ' selected' : '') + '>' + esc(o) + '</option>';
+      }).join('');
+      inputHtml = '<select id="meta-' + safeKey + '" data-field="' + safeKey + '"' + required + '>' + opts + '</select>';
+    } else if (key === 'tanggal') {
+      // Date picker custom (modal kalender, bahasa Indonesia, seragam tiap browser).
+      // Input terlihat = teks readonly menampilkan "4 Mei 2026"; nilai asli (ISO)
+      // disimpan di input hidden ber-data-field supaya alur lama tetap jalan.
+      const display = current ? formatIndoDate_(current) : '';
+      inputHtml =
+        '<input type="hidden" id="meta-' + safeKey + '" data-field="' + safeKey + '" value="' + safeCur + '">' +
+        '<input type="text" id="meta-' + safeKey + '-display" class="datepicker-display" readonly' + required + ' value="' + esc(display) + '" placeholder="Pilih tanggal" data-open-datepicker autocomplete="off" tabindex="0">';
+    } else {
+      let type = 'text';
+      if (key === 'nomor_item_arsip') {
+        type = 'text';
+        extraAttrs = ' inputmode="numeric" pattern="[0-9]*"';
+      } else if (key === 'jumlah') {
+        type = 'text';
+        extraAttrs = ' inputmode="numeric" pattern="[0-9]*"';
+      }
+
+      const readonlyAttr = (key === 'lokasi_simpan') ? ' readonly' : '';
+      inputHtml = '<input id="meta-' + safeKey + '" data-field="' + safeKey + '" type="' + type + '" value="' + safeCur + '" placeholder="' + safeHint + '"' + extraAttrs + required + readonlyAttr + '>';
+    }
+
+    return '<div class="' + cls + '">' + labelHtml + inputHtml + hintHtml + '</div>';
+  }
+</script>

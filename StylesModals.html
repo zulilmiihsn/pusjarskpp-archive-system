@@ -1,0 +1,122 @@
+<style>
+  /* === Modals, Login Dialog & Tutorial Video Player === */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(0,0,0,0.40);
+    animation: backdropIn 160ms ease;
+  }
+  .modal-card {
+    width: min(720px, 100%);
+    max-height: min(680px, calc(100dvh - 48px));
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    animation: modalIn 180ms cubic-bezier(.2,0,0,1);
+  }
+  .modal-backdrop.is-closing .modal-card { animation: modalOut 160ms cubic-bezier(.4,0,1,1) forwards; }
+  .modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .archive-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(4px);
+  }
+  .archive-modal-panel {
+    width: min(440px, 100%);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+  }
+  .tutorial-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .tutorial-card { transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease; }
+  .tutorial-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.12);
+    border-color: var(--accent-border);
+  }
+  .tutorial-card:active { transform: scale(0.985); }
+  .tutorial-thumb-wrap:hover img { transform: scale(1.04); }
+  .tutorial-thumb-wrap:hover .tutorial-play-overlay { background: rgba(0, 0, 0, 0.15) !important; }
+  .tutorial-thumb-wrap:hover .tutorial-play-btn { transform: scale(1.12) !important; }
+  .tutorial-modal-card {
+    max-width: 620px;
+    width: min(620px, 94vw);
+    max-height: min(88vh, calc(100dvh - 36px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+    border-radius: 12px;
+  }
+  .tutorial-modal-body {
+    padding: 20px 24px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tutorial-modal-footer {
+    padding: 14px 24px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .login-bar {
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-mid));
+    flex-shrink: 0;
+  }
+  .login-modal-card { overflow: hidden; }
+  #login-modal-backdrop input { outline: none; }
+  #login-modal-backdrop #login-btn:hover {
+    background: var(--accent-hover) !important;
+    box-shadow: 0 2px 8px rgba(29,78,216,0.35) !important;
+    transform: translateY(-1px);
+  }
+  #login-modal-backdrop #login-btn:active { transform: translateY(0) scale(0.98); }
+  #login-modal-backdrop #login-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+  #login-modal-backdrop #login-pw-toggle:hover {
+    color: var(--muted) !important;
+    background: var(--surface-hover) !important;
+  }
+  @keyframes backdropIn { from { opacity:0; } to { opacity:1; } }
+  @keyframes modalIn { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes backdropOut { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes modalOut { from { transform: translateY(0); opacity: 1; } to { transform: translateY(6px); opacity: 0; } }
+</style>

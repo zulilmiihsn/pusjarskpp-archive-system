@@ -31,7 +31,7 @@
                    try {
                      const histYear = (state.bootstrap && state.bootstrap.settings && state.bootstrap.settings.currentYear) || 'default_year';
                      localStorage.setItem('portal_arsip_' + histYear + '_process_state_general', JSON.stringify({ draft: state.draft, inputState: {} }));
-                   } catch(e) {}
+                   } catch (e) { console.warn('Failed to persist search draft state:', e); }
                    setView('process');
                    if (typeof showProcessToast === 'function') showProcessToast('Melanjutkan draf...');
                 } else {

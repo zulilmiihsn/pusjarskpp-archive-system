@@ -1,0 +1,172 @@
+<script>
+  function handleFinalizeError_(snap, loadingToast, error) {
+    if (loadingToast) {
+      if (typeof loadingToast.error === 'function') {
+        loadingToast.error();
+      } else {
+        removeToast(loadingToast);
+      }
+    }
+    const errMsg = errorMessage(error);
+    invalidateViewCache('archive_folder');
+    if (error && (error.code === 'ARCHIVE_WRITE_UNCERTAIN' || error.code === 'ARCHIVE_DUPLICATE' || error.serverMayStillBeRunning)) {
+      showToast(errMsg, true);
+      return;
+    }
+    const toastEl = showToast(errMsg + ' \u2014 Klik Untuk pulihkan', true);
+    if (!toastEl) return;
+    toastEl.style.cursor = 'pointer';
+    toastEl.onclick = async function () {
+      if (getAuthGeneration() !== snap.authGeneration) return;
+      if (state.view !== 'process') {
+        showToast('Buka Arsipkan Item terlebih dahulu untuk memulihkan draf.');
+        return;
+      }
+      const currentDraft = state.draft;
+      if (currentDraft && !await showConfirmModal('Ganti form yang sedang terbuka dengan draf yang gagal disimpan?')) return;
+      if (state.view !== 'process' || state.draft !== currentDraft || getAuthGeneration() !== snap.authGeneration) return;
+      removeToast(toastEl);
+      try {
+        const saved = JSON.parse(localStorage.getItem(snap.restoreKey) || '{}');
+        if (saved.draft) {
+          state.draft = saved.draft;
+          state.editMode = snap.editMode;
+          if (error?.code === 'ARCHIVE_LOCK_BUSY' && snap.placedFile) {
+            state.draft.sourceFile = snap.placedFile;
+            state.selectedFile = snap.placedFile;
+          }
+          if (state.draft.sourceFile) state.draft.sourceFile.isJustUploaded = false;
+          if (saved.returnFolder) state.editReturnFolder = saved.returnFolder;
+          renderProcess();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          showToast('Data berhasil dipulihkan.');
+        }
+      } catch (e) {
+        console.warn('Gagal memulihkan draf gagal simpan:', e);
+        showToast('Gagal memulihkan data.');
+      }
+    };
+  }
+
+  let _finalizeInFlight = false;
+  async function handleFinalize() {
+    // Form berikutnya boleh diisi saat surat sebelumnya disimpan.
+    if (_finalizeInFlight) {
+      showToast('Surat sebelumnya masih disimpan. Lanjutkan mengisi form, lalu simpan setelah proses itu selesai.');
+      return;
+    }
+    _finalizeInFlight = true;
+    const saveBtn = document.getElementById('save-draft-btn');
+    const finalBtn = document.getElementById('finalize-archive');
+    try {
+      if (!state.draft) { showToast('Error: Form belum siap.'); return; }
+      const draft = state.draft;
+      const authGeneration = getAuthGeneration();
+      const metadata = collectMetadata();
+      const submittedFields = JSON.stringify(metadata);
+      const contextKey = () => JSON.stringify([
+        draft.year, draft.activity?.activity_id, draft.subActivity?.sub_activity_id, draft.targetFolderId, state.editMode
+      ]);
+      const submittedContext = contextKey();
+      const missing = (draft.fields || []).filter(field =>
+        (field.is_required === true || field.is_required === 'TRUE') && !String(metadata[field.field_name] ?? '').trim());
+      if (missing.length) {
+        missing.forEach(field => showFieldError_(field.field_name, 'Kolom ini wajib diisi.'));
+        const input = document.getElementById('meta-' + missing[0].field_name);
+        (input?._dpDisplay || input)?.focus();
+        showToast('Lengkapi ' + (METADATA_LABELS[missing[0].field_name] || missing[0].field_name) + ' sebelum menyimpan.');
+        return;
+      }
+
+      if (finalBtn) { finalBtn.classList.add('is-loading'); finalBtn.disabled = true; }
+      if (saveBtn) { saveBtn.disabled = true; }
+
+      const sourceFileId = await awaitSourceFileId_();
+      if (state.view !== 'process' || state.draft !== draft || getAuthGeneration() !== authGeneration) return;
+      if (contextKey() !== submittedContext || JSON.stringify(collectMetadata()) !== submittedFields) {
+        showToast('Form berubah saat unggahan berjalan. Periksa isian lalu simpan lagi.');
+        return;
+      }
+      if (sourceFileId === null) {
+        if (finalBtn) { finalBtn.classList.remove('is-loading'); finalBtn.disabled = false; }
+        if (saveBtn) { saveBtn.disabled = false; }
+        return;
+      }
+      if (!state.editMode && !sourceFileId) {
+        showToast('Silakan unggah dokumen terlebih dahulu.');
+        if (finalBtn) { finalBtn.classList.remove('is-loading'); finalBtn.disabled = false; }
+        if (saveBtn) { saveBtn.disabled = false; }
+        return;
+      }
+
+      draft.metadata = metadata;
+      const snap = snapshotDraftState_();
+      snap.authGeneration = authGeneration;
+      let reset = false;
+      const advanceForm = () => {
+        if (getAuthGeneration() !== authGeneration) throw new Error('Sesi berubah. Silakan masuk kembali.');
+        if (state.view === 'process' && state.draft === draft && contextKey() === submittedContext &&
+            JSON.stringify(collectMetadata()) === submittedFields) {
+          resetFormAfterSubmit_(snap);
+          reset = true;
+        }
+      };
+
+      // Stepped progress toast
+      const isEdit = snap.editMode;
+      const totalSteps = isEdit ? 2 : 3;
+      const progressToast = showSteppedProcessToast(totalSteps, 'Memvalidasi data...');
+
+      try {
+        let result;
+        if (isEdit) {
+          result = await submitEditPayloadStepped_(snap, metadata, progressToast);
+          if (getAuthGeneration() === authGeneration) advanceForm();
+        } else {
+          result = await submitArchivePayloadStepped_(snap, metadata, sourceFileId, progressToast, advanceForm);
+        }
+
+        try {
+          localStorage.removeItem(snap.restoreKey);
+        } catch (e) {
+          console.warn('Gagal menghapus cadangan pemulihan lokal:', e);
+        }
+        if (getAuthGeneration() !== authGeneration) return;
+        invalidateHistory_();
+        // Optimistic: suntik item baru ke folder arsip supaya langsung tampil saat
+        // kembali, tanpa menunggu Drive.Files.list terindeks (eventual consistency).
+        // Hanya untuk arsip baru — edit memakai file id yang sudah ada.
+        if (!snap.editMode && result && result.finalFile && result.finalFile.id && snap.targetFolderId) {
+          const optFile = Object.assign({ updated: new Date().toISOString() }, result.finalFile);
+          window._optimisticAddedFiles = window._optimisticAddedFiles || Object.create(null);
+          const bucket = window._optimisticAddedFiles[snap.targetFolderId] || [];
+          if (!bucket.some(function (f) { return f.id === optFile.id; })) bucket.unshift(optFile);
+          window._optimisticAddedFiles[snap.targetFolderId] = bucket;
+          invalidateViewCache('archive_folder');
+        }
+        if (progressToast) progressToast.complete(result.warning || 'Selesai: ' + (result.finalFile ? result.finalFile.name : ''));
+        if (reset && typeof showToast === 'function') {
+          showToast('Item tersimpan. Form siap untuk item berikutnya.');
+        }
+      } catch (error) {
+        if (!reset && state.view === 'process' && state.draft === draft) {
+          progressToast.error();
+          showToast(errorMessage(error), true);
+        } else {
+          handleFinalizeError_(snap, progressToast, error);
+        }
+      }
+    } catch (error) {
+      showToast(errorMessage(error));
+      if (saveBtn) { saveBtn.disabled = false; }
+      if (finalBtn) { finalBtn.classList.remove('is-loading'); finalBtn.disabled = false; }
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+      if (finalBtn) {
+        finalBtn.classList.remove('is-loading');
+        finalBtn.disabled = false;
+      }
+      _finalizeInFlight = false;
+    }
+  }
+</script>

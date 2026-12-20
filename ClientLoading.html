@@ -103,7 +103,9 @@
     // pemanggilan template akan gagal dengan "CONFIG_SPREADSHEET_ID belum diisi".
     if (!state.bootstrap || !state.bootstrap.configured) return;
     if (typeof ensureTemplatesData === 'function') {
-      ensureTemplatesData().catch(function () {});
+      ensureTemplatesData().catch(function (err) {
+        console.warn('Template prefetch skipped:', err && err.message ? err.message : err);
+      });
     }
   }
 
@@ -115,7 +117,9 @@
       }
       state.bootstrap = await api('getBootstrap');
       populateDashboardNav();
-    } catch (e) { /* silent */ }
+    } catch (e) {
+      console.warn('smartRefresh bootstrap failed:', e && e.message ? e.message : e);
+    }
     rerenderCurrentView(state.view);
   }
 </script>

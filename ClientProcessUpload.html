@@ -1,0 +1,210 @@
+<script>
+  const MAX_UPLOAD_MB = 10;
+  const RESUMABLE_CHUNK_BYTES = 8 * 1024 * 1024;
+  let _pendingUpload = null;
+
+  async function resumableUploadFile(file) {
+    const totalSize = file.size;
+    let uploadToast = showProcessToast('Menyiapkan upload berkas besar (' + (totalSize / 1024 / 1024).toFixed(1) + ' MB)...');
+
+    const session = await api('initInboxResumableUpload', {
+      name: file.name,
+      mimeType: file.type || '',
+      totalSize: totalSize
+    });
+
+    let startByte = 0;
+    let chunkIndex = 0;
+
+    try {
+      while (startByte < totalSize) {
+        const endByte = Math.min(startByte + RESUMABLE_CHUNK_BYTES, totalSize);
+        const chunk = file.slice(startByte, endByte);
+
+        const chunkBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const data = reader.result;
+            resolve(data.indexOf(',') >= 0 ? data.split(',')[1] : data);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(chunk);
+        });
+
+        const result = await api('uploadResumableChunk', {
+          sessionUrl: session.sessionUrl,
+          chunk: chunkBase64,
+          startByte: startByte,
+          totalSize: totalSize
+        });
+
+        if (result.done) {
+          if (uploadToast && uploadToast.hide) uploadToast.hide();
+          return result;
+        }
+
+        startByte = result.nextByte;
+        chunkIndex++;
+
+        const pct = Math.round(startByte / totalSize * 100);
+        if (chunkIndex % 2 === 0 || pct < 100) {
+          uploadToast = showProcessToast('Mengunggah... ' + pct + '%');
+        }
+      }
+
+      if (uploadToast && uploadToast.hide) uploadToast.hide();
+    } catch (e) {
+      if (uploadToast && uploadToast.hide) uploadToast.hide();
+      throw e;
+    }
+
+    throw new Error('Upload gagal: data tidak lengkap.');
+  }
+
+  function uploadAndGetId(fileInput) {
+    return new Promise((resolve, reject) => {
+      if (!fileInput || !fileInput.files || !fileInput.files[0]) return resolve('');
+      const file = fileInput.files[0];
+
+      if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+        resumableUploadFile(file).then(result => {
+          resolve(result.fileId);
+        }).catch(e => {
+          showToast('Upload besar gagal: ' + (e.message || e));
+          resolve(null);
+        });
+        return;
+      }
+
+      const uploadToast = showProcessToast('Mengunggah berkas dokumen...');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const result = await api('uploadSourceFile', {
+            name: file.name,
+            mimeType: file.type || '',
+            dataUrl: reader.result
+          });
+          uploadToast.hide();
+          resolve(result.id);
+        } catch (e) {
+          uploadToast.hide();
+          reject(e);
+        }
+      };
+      reader.onerror = (e) => {
+        uploadToast.hide();
+        reject(e);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function bindDropzone() {
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('source-file');
+    if (!dropzone || !fileInput) return;
+
+    dropzone.onclick = function (e) {
+      if (e.target.closest('#clear-file-btn') || e.target.closest('.file-preview-actions')) return;
+      fileInput.click();
+    };
+
+    dropzone.ondragover = e => { e.preventDefault(); dropzone.classList.add('dropzone-over'); };
+    dropzone.ondragleave = () => dropzone.classList.remove('dropzone-over');
+    dropzone.ondrop = e => {
+      e.preventDefault();
+      dropzone.classList.remove('dropzone-over');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        fileInput.files = e.dataTransfer.files;
+        handleFileSelect(e.dataTransfer.files[0]);
+      }
+    };
+
+    fileInput.onchange = () => {
+      if (fileInput.files && fileInput.files[0]) handleFileSelect(fileInput.files[0]);
+    };
+  }
+
+  function handleFileSelect(file) {
+    state.draftPrompted = true;
+    const banner = document.getElementById('draft-restore-banner');
+    if (banner) banner.style.display = 'none';
+
+    if (!state.draft) updateDraft(false);
+
+    const token = Date.now().toString();
+    state.draft.sourceFile = {
+      id: '', name: file.name, url: '',
+      mimeType: file.type || '', fileSize: file.size,
+      isJustUploaded: true,
+      _uploadToken: token
+    };
+
+    const container = document.getElementById('dropzone-content');
+    const dz = document.getElementById('dropzone');
+    if (container) {
+      container.className = 'file-preview-wrap';
+      container.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+    }
+    if (dz) dz.classList.add('has-file');
+
+    bindPreviewActions_();
+    loadPreviewContent_(state.draft.sourceFile, file);
+
+    // Upload file di background
+    const pending = uploadAndGetId(document.getElementById('source-file'));
+    _pendingUpload = pending;
+    pending.then(function (id) {
+      if (_pendingUpload !== pending) return;
+      _pendingUpload = null;
+      if (state.draft?.sourceFile?._uploadToken !== token) return;
+      if (!id) {
+        showToast('Gagal mengunggah berkas. Silakan coba lagi.');
+        clearSelectedFile_();
+        return;
+      }
+      if (state.draft && state.draft.sourceFile && state.draft.sourceFile._uploadToken === token) {
+        state.draft.sourceFile.id = id;
+        saveProcessStateToLocal();
+
+        // Prefetch analisis isi dokumen
+        window._prefetchFileId = id;
+        window._prefetchPromise = api('parseDocumentContent', { fileId: id })
+          .catch(function (err) {
+            // Jangan memulai konversi kedua saat Google mungkin masih memproses berkas.
+            if (err && err.serverMayStillBeRunning) return { skipped: true, skipReason: err.message };
+            console.warn('Prefetch analisis dokumen gagal:', err);
+            return null;
+          });
+
+        const updatedContainer = document.getElementById('dropzone-content');
+        if (updatedContainer) {
+          updatedContainer.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+          bindPreviewActions_();
+        }
+
+        setTimeout(function () {
+          if (state.draft && state.draft.sourceFile && state.draft.sourceFile._uploadToken === token && state.draft.sourceFile.id === id) {
+            state.draft.sourceFile.isJustUploaded = false;
+            const currentContainer = document.getElementById('dropzone-content');
+            if (currentContainer && currentContainer.querySelector('#preview-processing-spinner')) {
+              currentContainer.innerHTML = getFilePreviewHtml_(state.draft.sourceFile);
+              bindPreviewActions_();
+            }
+          }
+        }, 1500);
+      }
+    }).catch(function (error) {
+      if (_pendingUpload !== pending) return;
+      _pendingUpload = null;
+      if (state.draft?.sourceFile?._uploadToken !== token) return;
+      const msg = error ? (error.message || error) : 'Terjadi kesalahan tidak dikenal';
+      showToast('Upload gagal: ' + msg);
+      clearSelectedFile_();
+    });
+
+    updateFileName();
+    saveProcessStateToLocal();
+  }
+</script>

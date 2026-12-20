@@ -10,7 +10,9 @@ const TutorialController = {
         const parsed = JSON.parse(cached);
         if (parsed && Array.isArray(parsed)) return parsed;
       }
-    } catch (_) {}
+    } catch (e) {
+      console.warn('Tutorial cache read failed:', e);
+    }
 
     const tutorials = ConfigRepository.getTutorials(false);
     try {
@@ -18,7 +20,9 @@ const TutorialController = {
       if (serialized.length < 95000) {
         CacheService.getScriptCache().put(cacheKey, serialized, 600);
       }
-    } catch (_) {}
+    } catch (e) {
+      console.warn('Tutorial cache write failed:', e);
+    }
     return tutorials;
   },
 

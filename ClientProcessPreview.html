@@ -1,0 +1,217 @@
+<script>
+  const _localDataCache = {};
+
+  function getDropzoneUploadHtml_() {
+    return '<svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
+      + '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
+      + '<polyline points="17 8 12 3 7 8"/>'
+      + '<line x1="12" y1="3" x2="12" y2="15"/>'
+      + '</svg>'
+      + '<div class="dropzone-text">Pilih atau tarik dokumen</div>'
+      + '<div class="dropzone-sub">PDF / DOCX &mdash; Mendukung semua ukuran berkas</div>';
+  }
+
+  function getFilePreviewBody_(f) {
+    if (f && f._uploadToken && _localDataCache[f._uploadToken]) {
+      f._localData = _localDataCache[f._uploadToken];
+    }
+    const ext = (f.name || '').split('.').pop().toLowerCase();
+    const isImg = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].indexOf(ext) !== -1;
+    const isPdf = ext === 'pdf';
+    const isDoc = ext === 'doc' || ext === 'docx';
+    const isDrive = !!f.id;
+    const hasLocalData = !!f._localData;
+
+    // 1. Jika berkas sudah ada di Drive
+    if (isDrive) {
+      if (f.isJustUploaded) {
+        return '<div class="file-preview-body" id="preview-processing-spinner">'
+          + '<div class="file-preview-fallback"><div class="modern-spinner"><div class="modern-spinner-ring"></div></div><div class="file-preview-fallback-hint">Google Drive sedang memproses dokumen...</div></div>'
+          + '</div>';
+      }
+      const src = 'https:\/\/drive.google.com/file/d/' + encodeURIComponent(f.id) + '/preview';
+      return '<div class="file-preview-body" style="position:relative;">'
+        + '<iframe class="file-preview-iframe" id="drive-preview-iframe" src="' + src + '" allow="autoplay"></iframe>'
+        + '<div style="position:absolute; bottom:10px; right:10px; z-index:10; display:flex; gap:8px;">'
+        + '<button type="button" class="btn btn-sm btn-outline" style="background:white; box-shadow:0 2px 5px rgba(0,0,0,0.2);" onclick="const iframe=document.getElementById(\'drive-preview-iframe\'); if(iframe){ iframe.src = iframe.src; }">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'
+        + 'Muat Ulang</button>'
+        + '</div>'
+        + '</div>';
+    }
+
+    // 2. Jika data lokal (belum diunggah ke Drive)
+    if (hasLocalData) {
+      if (isImg) {
+        const imgSrc = typeof safeImageUrl_ === 'function' ? safeImageUrl_(f._localData) : f._localData;
+        return '<div class="file-preview-body"><img class="file-preview-img" src="' + esc(imgSrc) + '" alt="' + esc(f.name) + '"></div>';
+      }
+      if (isPdf) {
+        // PDF lokal tidak bisa menggunakan <embed src="blob:..."> di sandbox Google Apps Script (tampil blank).
+        // Kita tampilkan spinner pemuatan sampai selesai diunggah ke Drive.
+        return '<div class="file-preview-body" id="preview-loading">'
+          + '<div class="file-preview-fallback"><div class="modern-spinner"><div class="modern-spinner-ring"></div></div><div class="file-preview-fallback-hint">Mengunggah dan menyiapkan pratinjau...</div></div>'
+          + '</div>';
+      }
+    }
+
+    if (isImg || isPdf) {
+      return '<div class="file-preview-body" id="preview-loading">'
+        + '<div class="file-preview-fallback"><div class="modern-spinner"><div class="modern-spinner-ring"></div></div><div class="file-preview-fallback-hint">Memuat pratinjau...</div></div>'
+        + '</div>';
+    }
+
+    const iconSvg = isDoc
+      ? '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>'
+      : '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>';
+
+    return '<div class="file-preview-body"><div class="file-preview-fallback">'
+      + '<svg class="file-preview-fallback-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">' + iconSvg + '</svg>'
+      + '<div class="file-preview-fallback-name">' + esc(f.name) + '</div>'
+      + '<div class="file-preview-fallback-hint">' + (isDoc ? 'Pratinjau tidak tersedia untuk file dokumen' : 'Pilih file untuk melihat pratinjau') + '</div>'
+      + '</div></div>';
+  }
+
+  function getAutoParseBtnHtml_(f) {
+    if (!f || !f.id) return '';
+    if (!_parseDone) {
+      if (typeof _isParsing !== 'undefined' && _isParsing) {
+        return '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;" disabled>'
+          + '<span class="modern-spinner" style="width:14px;height:14px;display:inline-block;vertical-align:middle;margin-right:4px;"><span class="modern-spinner-ring"></span></span> Menganalisis...</button>';
+      }
+      return '<button class="btn btn-sm btn-outline" id="btn-auto-parse" type="button" style="margin-left:auto;">'
+        + AUTO_PARSE_BTN_INNER_HTML + '</button>';
+    }
+    if (_parseResults === null) {
+      return '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.5;cursor:default;">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
+        + '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>'
+        + '</svg>Tak ada data ditemukan</span>';
+    }
+    const filledCount = _parseResults._filledCount || 0;
+    return '<span class="btn btn-sm btn-outline" style="margin-left:auto;opacity:0.7;cursor:default;border-color:#22c55e;color:#22c55e;">'
+      + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
+      + '<polyline points="20 6 9 17 4 12"/>'
+      + '</svg>' + filledCount + ' kolom terisi</span>';
+  }
+
+  function getFilePreviewHtml_(f) {
+    if (!f || !f.name) return getDropzoneUploadHtml_();
+    return '<div class="file-preview-wrap">'
+      + getFilePreviewBody_(f)
+      + '<div class="file-preview-actions">'
+      + '<span class="file-preview-name-label" title="' + esc(f.name) + '">' + esc(f.name) + '</span>'
+      + '<button class="btn btn-sm btn-danger-sm" id="clear-file-btn" type="button">'
+      + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:3px;">'
+      + '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+      + '</svg>Hapus</button>'
+      + getAutoParseBtnHtml_(f)
+      + '</div>'
+      + '</div>';
+  }
+
+  function getEditPreviewHtml_(f) {
+    if (!f || !f.name) return '';
+    return '<div class="file-preview-wrap">'
+      + getFilePreviewBody_(f)
+      + '<div class="file-preview-actions">'
+      + '<span class="file-preview-name-label" title="' + esc(f.name) + '">' + esc(f.name) + '</span>'
+      + (f.url ? '<a class="btn btn-sm btn-outline" href="' + esc(f.url) + '" target="_blank" rel="noopener" style="text-decoration:none;">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:middle;margin-right:4px;">'
+        + '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'
+        + '<polyline points="15 3 21 3 21 9"/>'
+        + '<line x1="10" y1="14" x2="21" y2="3"/>'
+        + '</svg>Buka Dokumen</a>' : '')
+      + getAutoParseBtnHtml_(f)
+      + '</div></div>';
+  }
+
+  function loadPreviewContent_(srcFile, actualFile) {
+    if (!srcFile || srcFile.id) return;
+    const ext = (srcFile.name || '').split('.').pop().toLowerCase();
+    const isImg = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].indexOf(ext) !== -1;
+    const isPdf = ext === 'pdf';
+    if (!isImg && !isPdf) return;
+
+    const fileInput = document.getElementById('source-file');
+    const file = actualFile || (fileInput && fileInput.files ? fileInput.files[0] : null);
+    if (!file) return;
+
+    if (srcFile._objectUrl) {
+      URL.revokeObjectURL(srcFile._objectUrl);
+    }
+    srcFile._objectUrl = URL.createObjectURL(file);
+    srcFile._localData = srcFile._objectUrl;
+    if (srcFile._uploadToken) {
+      _localDataCache[srcFile._uploadToken] = srcFile._objectUrl;
+    }
+
+    const container = document.getElementById('dropzone-content');
+    if (container) {
+      container.innerHTML = getFilePreviewHtml_(srcFile);
+      bindPreviewActions_();
+
+      // Sembunyikan banner jika user mulai berinteraksi
+      state.draftPrompted = true;
+      const banner = document.getElementById('draft-restore-banner');
+      if (banner) banner.style.display = 'none';
+    }
+  }
+
+  function clearSelectedFile_() {
+    if (_pendingUpload) _pendingUpload = null;
+    _parseResults = null;
+    _parseDone = false;
+    window._parseDebugInfo = null;
+    _isParsing = false;
+    const input = document.getElementById('source-file');
+    if (input) input.value = '';
+    if (state.draft) {
+      // Cegah kebocoran memori: lepas object URL & entri cache lokal sebelum di-null-kan.
+      const sf = state.draft.sourceFile;
+      if (sf) {
+        if (sf._objectUrl) {
+          try { URL.revokeObjectURL(sf._objectUrl); } catch (e) { console.warn('Gagal melepas object URL:', e); }
+        }
+        if (sf._uploadToken && _localDataCache[sf._uploadToken]) {
+          delete _localDataCache[sf._uploadToken];
+        }
+      }
+      state.draft.sourceFile = { id: '', name: '', url: '', mimeType: '', fileSize: 0 };
+    }
+    const dz = document.getElementById('dropzone');
+    const container = document.getElementById('dropzone-content');
+    if (dz) dz.classList.remove('has-file');
+    if (container) {
+      container.className = 'dropzone-content';
+      container.innerHTML = getDropzoneUploadHtml_();
+    }
+    if (typeof bindDropzone === 'function') bindDropzone();
+    if (typeof saveProcessStateToLocal === 'function') saveProcessStateToLocal();
+  }
+
+  function bindPreviewActions_() {
+    const btn = document.getElementById('clear-file-btn');
+    if (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        clearSelectedFile_();
+      });
+    }
+    const autoParseBtn = document.getElementById('btn-auto-parse');
+    if (autoParseBtn) {
+      autoParseBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        triggerAutoParse_();
+      });
+    }
+  }
+
+  function refreshFilePreview_() {
+    const container = document.getElementById('dropzone-content');
+    if (container && state.draft && state.draft.sourceFile) {
+      container.innerHTML = state.editMode ? getEditPreviewHtml_(state.draft.sourceFile) : getFilePreviewHtml_(state.draft.sourceFile);
+      bindPreviewActions_();
+    }
+  }
+</script>

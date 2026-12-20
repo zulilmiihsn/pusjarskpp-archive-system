@@ -9,15 +9,15 @@
      - If cache exists but stale (10s passed): show cached, refetch in background.
      - If cache exists but version changed: invalidate, refetch synchronously.
   */
-  var VIEW_FRESHNESS_MS = 10000;
-  var VIEW_CACHE_MAX_ENTRIES = 200;
-  var VERSION_POLL_INTERVAL_MS = 60000;
+  const VIEW_FRESHNESS_MS = 10000;
+  const VIEW_CACHE_MAX_ENTRIES = 200;
+  const VERSION_POLL_INTERVAL_MS = 60000;
   // Timeout harus mengikuti kelas operasi. google.script.run tidak dapat dibatalkan
   // dari client; timeout yang terlalu pendek pada mutasi panjang membuat UI terlihat
   // gagal padahal server masih bekerja dan mendorong user mengulang operasi.
-  var API_TIMEOUT_MS = 30000;
-  var BOOTSTRAP_TIMEOUT_MS = 90000;
-  var API_TIMEOUTS_MS = Object.freeze({
+  const API_TIMEOUT_MS = 30000;
+  const BOOTSTRAP_TIMEOUT_MS = 90000;
+  const API_TIMEOUTS_MS = Object.freeze({
     login: 60000,
     getBootstrap: BOOTSTRAP_TIMEOUT_MS,
     initializeWorkspace: 330000,
@@ -97,7 +97,7 @@
         viewCache[key] = parsed;
         return parsed;
       }
-    } catch (e) {}
+    } catch (e) { console.warn('sessionStorage read failed:', e); }
     return null;
   }
 
@@ -112,7 +112,7 @@
     viewCache[key] = entry;
     try {
       sessionStorage.setItem('pa_cache_' + key, JSON.stringify(entry));
-    } catch (e) {}
+    } catch (e) { console.warn('sessionStorage write failed:', e); }
     trimViewCache(VIEW_CACHE_MAX_ENTRIES);
   }
 
@@ -152,7 +152,7 @@
     if (!viewName) {
       for (const k of Object.keys(viewCache)) {
         delete viewCache[k];
-        try { sessionStorage.removeItem('pa_cache_' + k); } catch (e) {}
+        try { sessionStorage.removeItem('pa_cache_' + k); } catch (e) { console.warn('sessionStorage remove failed:', e); }
       }
       return;
     }
@@ -160,7 +160,7 @@
     for (const k of Object.keys(viewCache)) {
       if (k === viewName || k.indexOf(prefix) === 0) {
         delete viewCache[k];
-        try { sessionStorage.removeItem('pa_cache_' + k); } catch (e) {}
+        try { sessionStorage.removeItem('pa_cache_' + k); } catch (e) { console.warn('sessionStorage remove failed:', e); }
       }
     }
   }
@@ -246,7 +246,7 @@
   function isAnyModalOpen() {
     return Array.from(document.querySelectorAll('.modal-backdrop')).some(function (el) {
       if (!el) return false;
-      var cs = window.getComputedStyle(el);
+      const cs = window.getComputedStyle(el);
       return cs.display !== 'none' && cs.visibility !== 'hidden';
     });
   }

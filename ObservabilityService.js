@@ -18,7 +18,9 @@ function inferApiEndpoint_() {
       const match = lines[i].match(/\bat\s+([A-Za-z0-9_]+)\b/);
       if (match && known[match[1]]) return match[1];
     }
-  } catch (_) {}
+  } catch (e) {
+    console.warn('inferApiEndpoint_ fallback:', e);
+  }
   return 'unknown';
 }
 

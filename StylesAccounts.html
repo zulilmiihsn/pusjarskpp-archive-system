@@ -1,0 +1,206 @@
+<style>
+  /* === Account Management List & Role Sections === */
+  .accounts-page { display: grid; gap: 18px; }
+  .accounts-toolbar { margin-bottom: 0; }
+  .accounts-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .accounts-page-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius-md);
+    background: var(--accent-light);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .acc-section { border-bottom: 1px solid var(--line); }
+  .acc-section:last-child { border-bottom: none; }
+  .acc-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 20px;
+    gap: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .acc-section-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .acc-section-head-left svg { flex-shrink: 0; }
+  .acc-section-head-admin { color: var(--accent); background: #F8FAFF; }
+  .acc-section-head-user { color: var(--muted); background: var(--surface-soft); }
+  .acc-section-count {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    line-height: 1.4;
+  }
+  .acc-section-head-admin .acc-section-count {
+    background: var(--accent-light);
+    border-color: var(--accent-border);
+    color: var(--accent);
+  }
+  .acc-section-body { display: grid; }
+  .acc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 20px;
+    border-bottom: 1px solid var(--line);
+    transition: background 120ms ease;
+  }
+  .acc-row:last-child { border-bottom: none; }
+  .acc-row:hover { background: var(--surface-hover); }
+  .acc-row-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1;
+  }
+  .acc-row-info {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+  }
+  .acc-row-name-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .acc-row-ts {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--subtle);
+    white-space: nowrap;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .acc-row-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .acc-row:hover .acc-row-right { opacity: 1; }
+  .acc-row-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius);
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 120ms ease;
+    flex-shrink: 0;
+  }
+  .acc-row-btn:hover {
+    background: var(--surface);
+    border-color: #D1D5DB;
+    color: var(--text);
+    box-shadow: var(--shadow-xs);
+  }
+  .acc-row-btn-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger);
+  }
+  .acc-row-btn:disabled { opacity: 0.4; pointer-events: none; }
+  .accounts-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    flex-shrink: 0;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+  .accounts-avatar-admin {
+    background: linear-gradient(135deg, #EFF6FF, #DBEAFE);
+    color: var(--accent);
+    border: 1.5px solid var(--accent-border);
+  }
+  .accounts-avatar-user {
+    background: var(--surface-soft);
+    color: var(--muted);
+    border: 1.5px solid var(--border);
+  }
+  .accounts-user-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .accounts-user-display {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .accounts-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 48px 24px;
+    gap: 6px;
+  }
+  .accounts-empty-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--subtle);
+    display: grid;
+    place-items: center;
+    margin-bottom: 6px;
+  }
+  .accounts-empty strong { font-size: 15px; color: var(--text); }
+  .accounts-empty p {
+    font-size: 13px;
+    color: var(--muted);
+    max-width: 300px;
+    line-height: 1.6;
+  }
+  .accounts-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 36px 20px;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+</style>

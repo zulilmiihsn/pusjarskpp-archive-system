@@ -1,0 +1,249 @@
+<script>
+  function processTargetContextHtml(draft) {
+    if (!draft) return '';
+    const breadcrumb = Array.isArray(draft.folderBreadcrumb) && draft.folderBreadcrumb.length
+      ? draft.folderBreadcrumb
+      : [
+        draft.activity ? draft.activity.activity_name : '',
+        draft.subActivity ? draft.subActivity.sub_activity_name : '',
+        draft.targetFolderName || ''
+      ].filter(Boolean);
+    const target = draft.targetFolderName || (draft.subActivity ? draft.subActivity.sub_activity_name : 'Folder tujuan');
+    return `
+      <div>
+        <div class="small muted">Lokasi item</div>
+        <div class="breadcrumb-line">${breadcrumb.map(i => '<span>' + esc(i) + '</span>').join('<span class="breadcrumb-sep">/</span>')}</div>
+        <strong>${esc(target)}</strong>
+        ${draft.targetLocked && draft.subActivity ? `
+          <div class="small muted mt-8">
+            Berkas disimpan di folder ini. Pencatatan tetap masuk ke lembar rincian dan baris rangkuman sub-kegiatan <strong>${esc(draft.subActivity.formal_archive_name || draft.subActivity.sub_activity_name || '')}</strong>.
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function metadataReviewHtml(draft, hints) {
+    if (!draft) return '<div class="empty">Menyiapkan formulir...</div>';
+
+    // Force synchronize the lokasi_simpan so it always matches the actual Drive path
+    if (!draft.metadata) draft.metadata = {};
+    draft.metadata.lokasi_simpan = getCategoryLocation(draft);
+
+    const metadata = draft.metadata;
+    const fields = orderMetadataFields_(draft.fields || []).filter(f => f.field_name !== 'ket' && f.field_name !== 'no_berkas');
+
+    const section2 = ['nomor_item_arsip', 'nomor_surat', 'kode_klasifikasi', 'tanggal', 'uraian_informasi_item', 'kepada', 'dari'];
+    const section3 = ['tingkat_perkembangan', 'jumlah', 'satuan', 'no_filing_cabinet', 'no_laci', 'no_folder', 'klasifikasi_akses'];
+
+    const section2Fields = fields.filter(f => section2.includes(f.field_name));
+    const section3Fields = fields.filter(f => section3.includes(f.field_name));
+    const extraFields = fields.filter(f =>
+      !section2.includes(f.field_name) &&
+      !section3.includes(f.field_name) &&
+      f.field_name !== 'lokasi_simpan' &&
+      f.field_name !== 'jenis_naskah'
+    );
+
+    const card = (step, title, desc, content, headerExtra = '', extraGridClass = '') =>
+      '<div class="process-card">'
+      + '<div class="process-card-header">'
+      + '<div class="process-card-step">' + step + '</div>'
+      + '<div class="process-card-title">' + title + '</div>'
+      + (headerExtra ? headerExtra : '<div class="process-card-desc">' + desc + '</div>')
+      + '</div>'
+      + '<div class="form-grid metadata-grid ' + extraGridClass + '">' + content + '</div>'
+      + '</div>';
+
+    const renderFields = arr => arr.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
+
+    const currentJenis = metadata.jenis_naskah || 'Surat Masuk';
+    const pillsHtml = `
+      <div class="jenis-naskah-pills" role="radiogroup" aria-label="Jenis Naskah">
+        <button type="button" class="naskah-pill ${currentJenis === 'Surat Masuk' || !currentJenis ? 'active' : ''}" data-val="Surat Masuk" onclick="selectJenisNaskah_('Surat Masuk')" title="Surat Masuk">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+          <span>Surat Masuk</span>
+        </button>
+        <button type="button" class="naskah-pill ${currentJenis === 'Surat Keluar' ? 'active' : ''}" data-val="Surat Keluar" onclick="selectJenisNaskah_('Surat Keluar')" title="Surat Keluar">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          <span>Surat Keluar</span>
+        </button>
+        <input type="hidden" id="meta-jenis_naskah" data-field="jenis_naskah" value="${esc(currentJenis)}" onchange="syncJenisNaskahPills_(this.value)" />
+      </div>
+    `;
+
+    let section2Html = '';
+    if (section2Fields.length) {
+      const inner = renderFields(section2Fields);
+      section2Html = card('2', 'Identitas Item', 'Informasi utama arsip', inner, pillsHtml);
+    }
+
+    let section3Html = '';
+    if (section3Fields.length) {
+      const locNames = ['no_filing_cabinet', 'no_laci', 'no_folder'];
+      const locFields = section3Fields.filter(f => locNames.includes(f.field_name));
+      const otherFields = section3Fields.filter(f => !locNames.includes(f.field_name));
+
+      let inner = '';
+      if (locFields.length) {
+        inner += '<div class="lokasi-triple-row">'
+          + locFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('')
+          + '</div>';
+      }
+
+      inner += otherFields.map(f => metadataField(f, metadata[f.field_name], hints)).join('');
+
+      section3Html = card('3', 'Detail Lokasi Fisik', 'Penyimpanan berkas', inner);
+    }
+
+    const extraHtml = extraFields.length
+      ? '<div class="process-card"><div class="form-grid metadata-grid">' + renderFields(extraFields) + '</div></div>'
+      : '';
+
+    return `
+
+      ${section2Html}
+      ${section3Html}
+      ${extraHtml}
+      <div class="process-sticky-bar" id="finalize-bar">
+        <div class="preview-section">
+          <div class="preview-label">Nama Berkas Akhir</div>
+          <div class="preview-name-wrap">
+            <div class="preview-name" id="final-name-preview">${esc(draft.finalFileName || metadata.lokasi_simpan || '')}</div>
+          </div>
+        </div>
+        <div class="action-group">
+          ${state.editMode ? '' : `
+          <button class="btn btn-outline" id="save-draft-btn" data-action="save-draft-process">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            Simpan Draf <span class="kbd-badge">Ctrl+S</span>
+          </button>
+          `}
+          <button class="btn btn-primary" id="finalize-archive" data-action="submit-process">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            ${state.editMode ? 'Simpan Perubahan' : 'Simpan Item ke Folder'} <span class="kbd-badge">Ctrl+Enter</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildDraftBannerHtml_(showBanner) {
+    if (!showBanner) return '';
+    return `
+      <div class="draft-banner" id="draft-restore-banner">
+        <div class="draft-banner-content">
+          <div class="draft-banner-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+          </div>
+          <div class="draft-banner-text">
+            <strong>Draf pengisian sebelumnya ditemukan</strong>
+            <span>Apakah Anda ingin memulihkan data yang belum selesai diisi?</span>
+          </div>
+        </div>
+        <div class="draft-banner-actions">
+          <button class="btn btn-sm btn-outline" id="clear-draft-btn" type="button">Mulai Baru</button>
+          <button class="btn btn-sm" id="restore-draft-btn" type="button">Lanjutkan</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function buildProcessShellHtml_(draft, data, hasLocalDraft) {
+    const catId = draft.activity ? draft.activity.activity_id : '';
+    const hints = CATEGORY_HINTS[catId] || {};
+    const lockedContext = draft.targetLocked;
+    const srcFile = draft.sourceFile;
+    const hasBack = draft.targetFolderId;
+
+    const activityOptions = (data.activities || []).map(a => {
+      const sel = draft.activity && draft.activity.activity_id === a.activity_id ? 'selected' : '';
+      return `<option value="${esc(a.activity_id)}" ${sel}>${esc(a.activity_name)}</option>`;
+    }).join('');
+
+    const hasFile = srcFile && (srcFile.id || srcFile.name);
+    const draftBannerHtml = buildDraftBannerHtml_(hasLocalDraft && !state.draftPrompted && !state.editMode);
+
+    let lokasiHtml = '';
+    if (draft && draft.metadata) {
+      const lf = {
+        field_name: 'lokasi_simpan',
+        spreadsheet_column_name: 'Lokasi Simpan Target',
+        is_required: 'FALSE',
+        input_type: 'text',
+        is_visible_in_form: 'TRUE'
+      };
+      const lv = getCategoryLocation(draft) || draft.metadata.lokasi_simpan || '';
+      lokasiHtml = '<div class="form-grid metadata-grid" style="margin-bottom:24px;">' + metadataField(lf, lv, hints) + '</div>';
+    }
+
+    return `
+      ${hasBack ? `
+        <div class="toolbar mb-16">
+          <button class="btn" id="back-to-archive-folder" type="button">
+            <svg class="svg-inline-btn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="19" y1="12" x2="5" y2="12"></line>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            Kembali ke Folder
+          </button>
+        </div>
+      ` : ''}
+
+      ${draftBannerHtml}
+
+      <div class="process-layout">
+        <div class="process-card">
+          <div class="process-card-header">
+            <div class="process-card-step">1</div>
+            <div class="process-card-title">${state.editMode ? 'Konteks Item' : 'Item Sumber'}</div>
+            <div class="process-card-desc">${state.editMode ? 'Informasi kategori kegiatan dan sub-kegiatan' : srcFile?.recoverExisting ? 'Pulihkan dari Drive. Periksa metadata sebelum menyimpan.' : 'Unggah berkas item'}</div>
+          </div>
+
+          <div class="process-target-context" id="target-context" style="margin-bottom: 24px;">
+            ${processTargetContextHtml(draft)}
+          </div>
+
+          <div class="process-source-grid" ${state.editMode ? 'style="grid-template-columns: 1fr;"' : ''}>
+            ${!state.editMode ? `
+            <div class="dropzone${hasFile ? ' has-file' : ''}" id="dropzone" tabindex="0" role="button" aria-label="Pilih berkas">
+              <input id="source-file" type="file" accept=".pdf,.doc,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+              <div id="dropzone-content" class="${hasFile ? 'file-preview-wrap' : 'dropzone-content'}">
+                ${hasFile ? getFilePreviewHtml_(srcFile) : getDropzoneUploadHtml_()}
+              </div>
+            </div>
+            ` : (hasFile ? '<div class="dropzone has-file" style="cursor:default;"><div id="dropzone-content" class="file-preview-wrap">' + getEditPreviewHtml_(srcFile) + '</div></div>' : '')}
+
+            <div class="process-controls-stack">
+              <div class="process-selectors">
+                <div class="form-field">
+                  <label for="activity-id">Kegiatan</label>
+                  <select id="activity-id" ${(lockedContext || state.editMode) ? 'disabled' : ''}>${activityOptions}</select>
+                </div>
+                <div class="form-field">
+                  <label for="sub-activity-id">Sub-kegiatan</label>
+                  <select id="sub-activity-id" ${(lockedContext || state.editMode) ? 'disabled' : ''}></select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${lokasiHtml}
+
+        <div id="metadata-section">
+          ${metadataReviewHtml(draft, hints)}
+        </div>
+      </div>
+
+      <div id="inbox-queue-container" class="process-card mt-16">
+        <div class="empty" id="inbox-loading">${loadingHtml('Memuat draf tersimpan...')}</div>
+      </div>
+    `;
+  }
+</script>

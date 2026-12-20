@@ -1,15 +1,15 @@
 <script>
   // Aset background berat (gedung + ornamen) dimuat LAZY dari server, bukan
   // di-inline ke payload HTML awal. Hasilnya di-cache di memori per sesi.
-  var __heavyAssets = null;
-  var __heavyAssetsLoading = false;
+  let __heavyAssets = null;
+  let __heavyAssetsLoading = false;
 
   function applyBgImages(assets) {
     if (!assets) return;
     if (document.getElementById('bg-image-style')) return;
-    var style = document.createElement('style');
+    const style = document.createElement('style');
     style.id = 'bg-image-style';
-    var css = '';
+    let css = '';
     if (assets.gedungUtama) css += '.tall-card-bg { background-image: url(\'' + assets.gedungUtama + '\') !important; }';
     if (assets.ornamen) css += '.panel-ornamen-bg { background-image: url(\'' + assets.ornamen + '\') !important; }';
     style.innerHTML = css;
@@ -31,7 +31,7 @@
     });
   }
   function removeBgImages() {
-    var existing = document.getElementById('bg-image-style');
+    const existing = document.getElementById('bg-image-style');
     if (existing) existing.remove();
   }
   function initBgImages() {
@@ -76,7 +76,7 @@
         if (logoImg) logoImg.src = ASSETS.logo;
         if (logoImg) {
           logoImg.addEventListener('click', function() {
-            var on = localStorage.getItem('portal_show_bg_images') !== 'false';
+            const on = localStorage.getItem('portal_show_bg_images') !== 'false';
             localStorage.setItem('portal_show_bg_images', on ? 'false' : 'true');
             if (on) removeBgImages(); else injectBgImages();
           });

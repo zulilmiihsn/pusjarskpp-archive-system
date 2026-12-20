@@ -32,16 +32,19 @@
     }
   }
 
-  function tutorialsPageHtml(items) {
-    const isAdmin = isTutorialAdmin();
+  function filterTutorialItems_(items) {
     const q = (_tutorialSearchQuery || '').toLowerCase().trim();
-
-    const filtered = (items || []).filter(t => {
+    return (items || []).filter(t => {
       if (!q) return true;
       const title = (t.title || '').toLowerCase();
       const desc = (t.description || '').toLowerCase();
       return title.includes(q) || desc.includes(q);
     });
+  }
+
+  function tutorialsPageHtml(items) {
+    const isAdmin = isTutorialAdmin();
+    const filtered = filterTutorialItems_(items);
 
     const actions = '<button class="btn" id="tutorial-refresh" type="button">' + iconSvg('refresh') + 'Segarkan</button>' +
       (isAdmin ? '<button class="btn btn-primary" id="btn-add-tutorial" type="button" style="display:inline-flex;align-items:center;gap:6px;">' + iconSvg('plus') + '<span>Tambah Video</span></button>' : '');
@@ -76,35 +79,7 @@
         })}
       </div>
 
-      <!-- Player Modal -->
-      <div class="modal-backdrop" id="tutorial-player-modal" style="display: none; z-index: 10000;">
-        <div class="modal-card tutorial-player-modal-card" style="max-width: 860px; width: min(860px, 95vw); max-height: min(90vh, calc(100dvh - 36px)); background: var(--surface); padding: 0; overflow: hidden; border-radius: 12px; display: flex; flex-direction: column;">
-          <div class="modal-header" style="padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); flex-shrink: 0;">
-            <div style="display: flex; align-items: center; gap: 10px; overflow: hidden; padding-right: 12px;">
-              <span style="display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: rgba(59,130,246,0.1); color: var(--accent); flex-shrink: 0;">
-                ${iconSvg('video')}
-              </span>
-              <h3 id="player-modal-title" style="margin: 0; font-size: 15.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">-</h3>
-            </div>
-            <button class="btn icon-btn" id="player-modal-close" type="button" aria-label="Tutup" style="padding: 6px; flex-shrink: 0;">
-              ${iconSvg('x')}
-            </button>
-          </div>
-          <div class="modal-body" style="padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;">
-            <div class="tutorial-video-container" id="player-video-container" style="width: 100%; height: 440px; min-height: 320px; background: #000; display: block; position: relative; overflow: hidden; flex-shrink: 0;">
-              <!-- Iframe or Video Tag Injected Here -->
-            </div>
-            <div class="panel-pad" style="padding: 16px 20px;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
-                <div id="player-modal-desc" style="font-size: 13.5px; color: var(--text-muted); line-height: 1.6; white-space: pre-line; flex: 1;"></div>
-                <div id="player-modal-duration" style="font-size: 12px; color: var(--text-muted); white-space: nowrap; font-weight: 600; background: var(--surface-soft); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border);"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Admin Add/Edit Modal -->
+      ${tutorialPlayerModalHtml()}
       ${isAdmin ? tutorialFormModalHtml() : ''}
     `;
   }
@@ -112,7 +87,8 @@
   function tutorialCardHtml(t, isAdmin) {
     const isYt = t.embed_type === 'youtube';
     const isDrive = t.embed_type === 'drive';
-    const thumbUrl = t.thumbnail_url || (isDrive && t.video_id ? ('https://drive.google.com/thumbnail?id=' + t.video_id + '&sz=w800') : (isYt && t.video_id ? ('https://img.youtube.com/vi/' + t.video_id + '/hqdefault.jpg') : ''));
+    const rawThumbUrl = t.thumbnail_url || (isDrive && t.video_id ? ('https://drive.google.com/thumbnail?id=' + encodeURIComponent(t.video_id) + '&sz=w800') : (isYt && t.video_id ? ('https://img.youtube.com/vi/' + encodeURIComponent(t.video_id) + '/hqdefault.jpg') : ''));
+    const thumbUrl = typeof safeImageUrl_ === 'function' ? safeImageUrl_(rawThumbUrl) : rawThumbUrl;
 
     return `
       <div class="tutorial-card" data-id="${esc(t.tutorial_id)}" style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease; position: relative;">
@@ -126,7 +102,7 @@
             </svg>
             <span style="font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;">${isDrive ? 'Google Drive' : 'Video Tutorial'}</span>
           </div>
-          
+
           <div class="tutorial-play-overlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; transition: background 0.2s ease;">
             <div class="tutorial-play-btn" style="width: 46px; height: 46px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.4); transform: scale(1); transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;">
@@ -191,256 +167,11 @@
     `;
   }
 
-  function tutorialFormModalHtml() {
-    return `
-      <div class="modal-backdrop" id="tutorial-form-modal" style="display: none; z-index: 10001;">
-        <div class="modal-card tutorial-modal-card">
-          <div class="modal-header" style="padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--surface);">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: rgba(59,130,246,0.1); color: var(--accent);">
-                ${iconSvg('video')}
-              </span>
-              <h3 id="form-modal-heading" style="margin: 0; font-size: 16px; font-weight: 700; color: var(--text);">Tambah Video Tutorial</h3>
-            </div>
-            <button class="btn icon-btn" id="form-modal-close" type="button" aria-label="Tutup">
-              ${iconSvg('x')}
-            </button>
-          </div>
-
-          <form id="tutorial-form" style="display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; margin: 0;">
-            <div class="modal-body tutorial-modal-body">
-              <input type="hidden" id="tutorial-form-id" value="">
-              
-              <div class="form-group">
-                <label class="form-label" for="tutorial-form-title" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Judul Video <span class="required-dot" style="color:#ef4444;">*</span></label>
-                <input type="text" id="tutorial-form-title" class="form-control" placeholder="Contoh: Tata Cara Arsipkan Dokumen Surat Masuk" required autocomplete="off">
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="tutorial-form-url" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Link / URL Video <span class="required-dot" style="color:#ef4444;">*</span></label>
-                <input type="text" id="tutorial-form-url" class="form-control" placeholder="Tempel tautan YouTube atau Google Drive di sini..." required autocomplete="off" oninput="try{updateFormPreview(this.value)}catch(e){}">
-                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 5px;">
-                  Mendukung link YouTube, video Google Drive, atau tautan berkas MP4.
-                </div>
-              </div>
-
-              <!-- Live Preview Box -->
-              <div id="tutorial-preview-box" style="display: none; width: 100%; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #000; flex-shrink: 0;">
-                <div style="padding: 8px 14px; background: var(--surface-soft); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text); display: flex; justify-content: space-between; align-items: center;">
-                  <span style="display: inline-flex; align-items: center; gap: 6px;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                    <span>Pratinjau Video</span>
-                  </span>
-                  <span id="preview-type-label" style="text-transform: uppercase; font-size: 10.5px; font-weight: 700; background: var(--surface); border: 1px solid var(--border); padding: 2px 8px; border-radius: 4px; color: var(--accent);"></span>
-                </div>
-                <div id="tutorial-preview-player" style="width: 100%; height: 300px; min-height: 260px; background: #000; display: block; position: relative; flex-shrink: 0;"></div>
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="tutorial-form-duration" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Durasi <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(Opsional)</span></label>
-                <input type="text" id="tutorial-form-duration" class="form-control" placeholder="Contoh: 05:30" autocomplete="off" style="max-width: 180px;">
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="tutorial-form-desc" style="display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px;">Keterangan / Poin Penting <span style="font-size: 11px; font-weight: 400; color: var(--text-muted);">(Opsional)</span></label>
-                <textarea id="tutorial-form-desc" class="form-control" rows="3" placeholder="Tuliskan ringkasan materi atau petunjuk singkat langkah-langkah di video ini..." style="resize: vertical; min-height: 70px;"></textarea>
-              </div>
-            </div>
-
-            <div class="modal-footer tutorial-modal-footer">
-              <button type="button" class="btn" id="tutorial-form-cancel">Batal</button>
-              <button type="submit" class="btn btn-primary" id="tutorial-form-submit">Simpan Video</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-  }
-
-  function bindTutorialEvents() {
-    // 1. Search Input Realtime Filter
-    const searchInput = document.getElementById('tutorial-search-input');
-    if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        _tutorialSearchQuery = searchInput.value;
-        filterTutorialsInDom();
-      });
-    }
-
-    // 2. Play Video Click Delegator
-    const grid = document.getElementById('tutorial-grid');
-    if (grid) {
-      grid.addEventListener('click', (e) => {
-        const thumb = e.target.closest('.tutorial-thumb-wrap');
-        const title = e.target.closest('.tutorial-title');
-        const card = e.target.closest('.tutorial-card');
-        if ((thumb || title) && card) {
-          const id = card.dataset.id;
-          const item = (_tutorialsData || []).find(t => t.tutorial_id === id);
-          if (item) openTutorialPlayer(item);
-        }
-      });
-    }
-
-    // 3. Player Modal Close
-    const playerModal = document.getElementById('tutorial-player-modal');
-    const playerClose = document.getElementById('player-modal-close');
-    if (playerModal && playerClose) {
-      playerClose.addEventListener('click', closeTutorialPlayer);
-      let playerMouseDownBackdrop = false;
-      playerModal.addEventListener('mousedown', (e) => {
-        playerMouseDownBackdrop = (e.target === playerModal);
-      });
-      playerModal.addEventListener('click', (e) => {
-        if (e.target === playerModal && playerMouseDownBackdrop) closeTutorialPlayer();
-        playerMouseDownBackdrop = false;
-      });
-    }
-
-    // 4. Admin Form Modal Events & Refresh
-    const addBtn = document.getElementById('btn-add-tutorial');
-    if (addBtn) {
-      addBtn.addEventListener('click', () => openTutorialForm());
-    }
-
-    const addEmptyBtn = document.getElementById('btn-add-tutorial-empty');
-    if (addEmptyBtn) {
-      addEmptyBtn.addEventListener('click', () => openTutorialForm());
-    }
-
-    const refreshBtn = document.getElementById('tutorial-refresh');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', () => {
-        invalidateViewCache('tutorials');
-        _tutorialsData = null;
-        renderTutorials();
-      });
-    }
-
-    // 5. Admin Card Actions (Edit & Delete)
-    if (grid) {
-      bindCardAdminActions(grid);
-    }
-
-    // 6. Form Modal bindings
-    const formModal = document.getElementById('tutorial-form-modal');
-    const formClose = document.getElementById('form-modal-close');
-    const formCancel = document.getElementById('tutorial-form-cancel');
-    const form = document.getElementById('tutorial-form');
-    const urlInput = document.getElementById('tutorial-form-url');
-
-    if (formModal) {
-      if (formClose) formClose.addEventListener('click', closeTutorialForm);
-      if (formCancel) formCancel.addEventListener('click', closeTutorialForm);
-      let formMouseDownBackdrop = false;
-      formModal.addEventListener('mousedown', (e) => {
-        formMouseDownBackdrop = (e.target === formModal);
-      });
-      formModal.addEventListener('click', (e) => {
-        if (e.target === formModal && formMouseDownBackdrop) closeTutorialForm();
-        formMouseDownBackdrop = false;
-      });
-
-      if (urlInput) {
-        const triggerPreview = () => {
-          updateFormPreview(urlInput.value);
-        };
-        urlInput.addEventListener('input', triggerPreview);
-        urlInput.addEventListener('paste', () => {
-          setTimeout(triggerPreview, 20);
-        });
-        urlInput.addEventListener('change', triggerPreview);
-        urlInput.addEventListener('keyup', triggerPreview);
-        urlInput.addEventListener('blur', triggerPreview);
-      }
-
-      if (form) {
-        form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          const submitBtn = document.getElementById('tutorial-form-submit');
-          const id = document.getElementById('tutorial-form-id').value;
-          const title = document.getElementById('tutorial-form-title').value.trim();
-          const duration = document.getElementById('tutorial-form-duration').value.trim();
-          const videoUrl = document.getElementById('tutorial-form-url').value.trim();
-          const description = document.getElementById('tutorial-form-desc').value.trim();
-
-          if (!title || !videoUrl) {
-            showToast('Judul dan Link Video wajib diisi');
-            return;
-          }
-
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'Menyimpan...';
-
-          try {
-            await api('saveTutorial', {
-              tutorialId: id || undefined,
-              title: title,
-              duration: duration,
-              videoUrl: videoUrl,
-              description: description
-            });
-            showToast('Video tutorial berhasil disimpan');
-            closeTutorialForm();
-            invalidateViewCache('tutorials');
-            _tutorialsData = null;
-            renderTutorials();
-          } catch (err) {
-            showToast('Gagal menyimpan tutorial: ' + errorMessage(err));
-            submitBtn.disabled = false;
-            submitBtn.textContent = id ? 'Simpan Perubahan' : 'Simpan Video';
-          }
-        });
-      }
-    }
-  }
-
-  function bindCardAdminActions(container) {
-    if (!container) return;
-    container.querySelectorAll('.btn-edit-tutorial').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.id;
-        const item = (_tutorialsData || []).find(t => t.tutorial_id === id);
-        if (item) openTutorialForm(item);
-      });
-    });
-
-    container.querySelectorAll('.btn-delete-tutorial').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.id;
-        const title = btn.dataset.title || 'video ini';
-        const confirmed = await showConfirmModal('Apakah Anda yakin ingin menghapus tutorial "' + title + '"?');
-        if (!confirmed) return;
-
-        showLoading('Menghapus tutorial...');
-        try {
-          await api('deleteTutorial', { tutorialId: id, title: title });
-          showToast('Tutorial berhasil dihapus');
-          invalidateViewCache('tutorials');
-          _tutorialsData = null;
-          renderTutorials();
-        } catch (err) {
-          showToast('Gagal menghapus tutorial: ' + errorMessage(err));
-          renderTutorials();
-        }
-      });
-    });
-  }
-
   function filterTutorialsInDom() {
     const grid = document.getElementById('tutorial-grid');
     if (!grid || !_tutorialsData) return;
     const isAdmin = isTutorialAdmin();
-    const q = (_tutorialSearchQuery || '').toLowerCase().trim();
-
-    const filtered = _tutorialsData.filter(t => {
-      if (!q) return true;
-      const title = (t.title || '').toLowerCase();
-      const desc = (t.description || '').toLowerCase();
-      return title.includes(q) || desc.includes(q);
-    });
+    const filtered = filterTutorialItems_(_tutorialsData);
 
     grid.innerHTML = filtered.length > 0
       ? filtered.map(t => tutorialCardHtml(t, isAdmin)).join('')
@@ -452,182 +183,6 @@
         addEmptyBtn.addEventListener('click', () => openTutorialForm());
       }
       bindCardAdminActions(grid);
-    }
-  }
-
-  function openTutorialPlayer(t) {
-    const modal = document.getElementById('tutorial-player-modal');
-    const titleEl = document.getElementById('player-modal-title');
-    const descEl = document.getElementById('player-modal-desc');
-    const durationEl = document.getElementById('player-modal-duration');
-    const container = document.getElementById('player-video-container');
-    if (!modal || !container) return;
-
-    titleEl.textContent = t.title || 'Video Tutorial';
-    descEl.textContent = t.description || 'Tidak ada keterangan tambahan.';
-    
-    if (t.duration) {
-      durationEl.textContent = 'Durasi: ' + t.duration;
-      durationEl.style.display = 'block';
-    } else {
-      durationEl.textContent = '';
-      durationEl.style.display = 'none';
-    }
-
-    while (container.firstChild) container.removeChild(container.firstChild);
-
-    if (t.embed_type === 'youtube' || (t.embed_url && t.embed_url.includes('youtube'))) {
-      var fr = document.createElement('iframe');
-      fr.src = t.embed_url;
-      fr.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-      fr.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
-      fr.setAttribute('allowfullscreen', 'true');
-      container.appendChild(fr);
-    } else if (t.embed_type === 'drive' || (t.embed_url && t.embed_url.includes('drive.google.com'))) {
-      var fr2 = document.createElement('iframe');
-      fr2.src = t.embed_url;
-      fr2.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-      fr2.setAttribute('allow', 'autoplay');
-      fr2.setAttribute('allowfullscreen', 'true');
-      container.appendChild(fr2);
-    } else {
-      var vid = document.createElement('video');
-      vid.src = t.embed_url;
-      vid.controls = true;
-      vid.autoplay = true;
-      vid.style.cssText = 'width:100%;height:100%;background:#000;display:block;';
-      container.appendChild(vid);
-    }
-
-    modal.classList.remove('is-closing');
-    modal.style.display = 'grid';
-  }
-
-  function closeTutorialPlayer() {
-    const modal = document.getElementById('tutorial-player-modal');
-    const container = document.getElementById('player-video-container');
-    if (container) { while (container.firstChild) container.removeChild(container.firstChild); }
-    if (modal) modal.style.display = 'none';
-  }
-
-  function openTutorialForm(item) {
-    const modal = document.getElementById('tutorial-form-modal');
-    const heading = document.getElementById('form-modal-heading');
-    const idInput = document.getElementById('tutorial-form-id');
-    const titleInput = document.getElementById('tutorial-form-title');
-    const durationInput = document.getElementById('tutorial-form-duration');
-    const urlInput = document.getElementById('tutorial-form-url');
-    const descInput = document.getElementById('tutorial-form-desc');
-    const submitBtn = document.getElementById('tutorial-form-submit');
-    const previewBox = document.getElementById('tutorial-preview-box');
-    const previewPlayer = document.getElementById('tutorial-preview-player');
-
-    if (!modal) return;
-
-    if (item) {
-      heading.textContent = 'Ubah Video Tutorial';
-      idInput.value = item.tutorial_id || '';
-      titleInput.value = item.title || '';
-      durationInput.value = item.duration || '';
-      urlInput.value = item.video_url || '';
-      descInput.value = item.description || '';
-      submitBtn.textContent = 'Simpan Perubahan';
-      updateFormPreview(item.video_url);
-    } else {
-      heading.textContent = 'Tambah Video Tutorial';
-      idInput.value = '';
-      titleInput.value = '';
-      durationInput.value = '';
-      urlInput.value = '';
-      descInput.value = '';
-      submitBtn.textContent = 'Simpan Video';
-      if (previewBox) previewBox.style.display = 'none';
-      if (previewPlayer) { while (previewPlayer.firstChild) previewPlayer.removeChild(previewPlayer.firstChild); }
-    }
-
-    submitBtn.disabled = false;
-    modal.classList.remove('is-closing');
-    modal.style.display = 'grid';
-    if (titleInput) window.setTimeout(() => titleInput.focus(), 50);
-  }
-
-  function closeTutorialForm() {
-    const modal = document.getElementById('tutorial-form-modal');
-    const previewPlayer = document.getElementById('tutorial-preview-player');
-    if (previewPlayer) { while (previewPlayer.firstChild) previewPlayer.removeChild(previewPlayer.firstChild); }
-    if (modal) modal.style.display = 'none';
-  }
-
-  function updateFormPreview(rawUrl) {
-    var previewBox = document.getElementById('tutorial-preview-box');
-    var previewPlayer = document.getElementById('tutorial-preview-player');
-    var typeLabel = document.getElementById('preview-type-label');
-
-    var url = String(rawUrl || '').trim();
-    if (!url) {
-      if (previewBox) previewBox.style.display = 'none';
-      if (previewPlayer) { while (previewPlayer.firstChild) previewPlayer.removeChild(previewPlayer.firstChild); }
-      return;
-    }
-
-    var embedUrl = '';
-    var embedType = 'direct';
-
-    var ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/i);
-    if (ytMatch) {
-      embedType = 'youtube';
-      embedUrl = 'https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0';
-    } else {
-      var driveId = '';
-      var fileMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]{25,})/i);
-      var idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]{25,})/i);
-      if (fileMatch) {
-        driveId = fileMatch[1];
-      } else if (idMatch) {
-        driveId = idMatch[1];
-      } else if (/drive\.google\.com/i.test(url)) {
-        var genericMatch = url.match(/([a-zA-Z0-9_-]{25,})/);
-        if (genericMatch) driveId = genericMatch[1];
-      } else if (/^[a-zA-Z0-9_-]{25,50}$/.test(url)) {
-        driveId = url;
-      }
-
-      if (driveId) {
-        embedType = 'drive';
-        embedUrl = 'https://drive.google.com/file/d/' + driveId + '/preview';
-      } else {
-        embedType = 'direct';
-        embedUrl = url;
-      }
-    }
-
-    if (typeLabel) {
-      typeLabel.textContent = embedType === 'youtube' ? 'YouTube' : (embedType === 'drive' ? 'Google Drive' : 'Direct Video');
-    }
-
-    if (previewBox) previewBox.style.display = 'block';
-
-    if (previewPlayer) {
-      while (previewPlayer.firstChild) previewPlayer.removeChild(previewPlayer.firstChild);
-
-      try {
-        if (embedType === 'youtube' || embedType === 'drive') {
-          var pf = document.createElement('iframe');
-          pf.src = embedUrl;
-          pf.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-          pf.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
-          pf.setAttribute('allowfullscreen', 'true');
-          previewPlayer.appendChild(pf);
-        } else {
-          var pv = document.createElement('video');
-          pv.src = embedUrl;
-          pv.controls = true;
-          pv.style.cssText = 'width:100%;height:100%;background:#000;display:block;object-fit:contain;';
-          previewPlayer.appendChild(pv);
-        }
-      } catch (err) {
-        // fallback
-      }
     }
   }
 </script>

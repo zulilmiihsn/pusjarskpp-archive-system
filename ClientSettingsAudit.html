@@ -1,0 +1,152 @@
+<script>
+  const AUDIT_ACTION_LABELS_ = {
+    'ARCHIVE_CREATED': 'Arsipkan Item',
+    'ARCHIVE_DELETED': 'Hapus Item',
+    'ARCHIVE_ADOPTED': 'Adopsi Arsip',
+    'METADATA_UPDATED': 'Ubah Metadata',
+    'DRAFT_SAVED': 'Simpan Draf',
+    'DRAFT_DELETED': 'Hapus Draf',
+    'SOURCE_UPLOADED': 'Unggah File Sumber',
+    'FOLDER_CREATED': 'Buat Folder',
+    'FOLDER_RENAMED': 'Ganti Nama Folder',
+    'FOLDER_TRASHED': 'Hapus Folder',
+    'FILE_RENAMED': 'Ganti Nama File',
+    'FILE_TRASHED': 'Hapus File',
+    'DOCLINK_ADDED': 'Tambah Tautan Dokumen',
+    'DOCLINK_UPDATED': 'Ubah Tautan Dokumen',
+    'DOCLINK_BULK_ADDED': 'Tambah Tautan (Massal)',
+    'SUBACT_CREATED': 'Buat Sub-kegiatan',
+    'SUBACT_RENAMED': 'Ganti Nama Sub-kegiatan',
+    'SUBACT_TRASHED': 'Hapus Sub-kegiatan',
+    'SUBACT_DELETED': 'Hapus Sub-kegiatan',
+    'SUBACT_RESTORED': 'Pulihkan Sub-kegiatan',
+    'SUBACT_PURGED': 'Hapus Permanen Sub-kegiatan',
+    'SUBACT_CONVERTED': 'Ubah Jadi Folder Induk',
+    'SUBACT_SYNCED': 'Sinkronisasi Sub-kegiatan',
+    'SUBACT_META_UPDATED': 'Ubah Metadata Sub-kegiatan',
+    'PARENT_FOLDER_CREATED': 'Buat Folder Induk',
+    'WORKSPACE_INIT': 'Inisialisasi Ruang Kerja',
+    'WORKSPACE_RESET': 'Reset Ruang Kerja',
+    'FILES_SYNCED': 'Sinkronisasi Berkas',
+    'YEAR_DELETED': 'Hapus Tahun',
+    'SETTINGS_SAVED': 'Ubah Pengaturan',
+    'ACTIVITY_MAPPING_UPDATED': 'Ubah Mapping Kegiatan',
+    'SUBACT_MAPPING_UPDATED': 'Ubah Mapping Sub-kegiatan',
+    'TRIGGER_INSTALLED': 'Pasang Trigger Maintenance',
+    'DRIVE_ITEM_RENAMED': 'Ganti Nama Item Drive',
+    'MAINTENANCE_CLEANUP': 'Pembersihan Otomatis',
+    'LOGIN_SUCCESS': 'Login',
+    'LOGIN_FAILED': 'Login Gagal',
+    'LOGOUT': 'Logout',
+    'ADMIN_INITIALIZED': 'Inisialisasi Admin',
+    'ACCOUNT_CREATED': 'Buat Akun',
+    'ACCOUNT_UPDATED': 'Update Akun',
+    'ACCOUNT_DELETED': 'Nonaktifkan Akun'
+  };
+
+  function bindAuditRefreshButton_() {
+    document.getElementById('refresh-audit')?.addEventListener('click', () => {
+      invalidateViewCache('audit');
+      renderAuditLog();
+    });
+  }
+
+  async function renderAuditLog() {
+    const rid = currentRenderId();
+    const cacheParams = { limit: 150 };
+    const cached = getCachedView('audit', cacheParams);
+
+    if (cached) {
+      setContent(auditPageHtml(cached.data || []));
+      bindAuditRefreshButton_();
+    } else {
+      showLoading('Memuat log aktivitas...');
+    }
+
+    try {
+      const result = await getCachedOrFetch('audit', cacheParams, () => api('getAdminAuditLogs', cacheParams));
+      if (rid !== currentRenderId()) return;
+
+      if (result.source === 'fresh') {
+        setContent(auditPageHtml(result.data || []));
+        bindAuditRefreshButton_();
+      } else if (result.source === 'stale-revalidated') {
+        const wrap = document.getElementById('audit-table-wrap');
+        if (wrap) {
+          wrap.innerHTML = auditTable(result.data || []);
+        } else {
+          setContent(auditPageHtml(result.data || []));
+          bindAuditRefreshButton_();
+        }
+      }
+    } catch (error) {
+      if (rid !== currentRenderId()) return;
+      setContent('<div class="error" style="margin:22px;">' + esc(errorMessage(error)) + '</div>');
+    }
+  }
+
+  function auditPageHtml(rows) {
+    return pageCardHtml({
+      title: 'Catatan Aktivitas',
+      subtitle: 'Daftar riwayat aksi dan aktivitas administrator pada sistem.',
+      icon: iconSvg('audit'),
+      actions: '<button class="btn" id="refresh-audit">' + iconSvg('refresh') + 'Segarkan</button>',
+      body: '<div id="audit-table-wrap">' + auditTable(rows) + '</div>',
+      extraClass: 'settings-audit-card'
+    });
+  }
+
+  function auditTable(rows) {
+    if (!rows.length) return '<div class="empty settings-audit-empty">Belum ada audit log admin.</div>';
+
+    function auditActionLabel(action) {
+      return AUDIT_ACTION_LABELS_[action] || action;
+    }
+
+    function auditTarget(row) {
+      if (row.activity_id) {
+        const activityName = getActivityName(row.activity_id);
+        if (activityName) {
+          const subActivityName = row.sub_activity_id ? getSubActivityName(row.activity_id, row.sub_activity_id) : '';
+          return subActivityName
+            ? esc(activityName) + '<br><span class="muted small">' + esc(subActivityName) + '</span>'
+            : esc(activityName);
+        }
+      }
+      if (row.message) {
+        const m = row.message.match(/:\s*(.+)$/);
+        if (m) return esc(m[1].trim());
+      }
+      return '-';
+    }
+
+    return `
+      <div class="overflow-auto settings-audit-table-wrap">
+        <table class="settings-audit-table">
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Aktor</th>
+              <th>Aksi</th>
+              <th>Target</th>
+              <th>Status</th>
+              <th>Pesan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(row => `
+              <tr>
+                <td>${esc(formatDateTime(row.created_at))}</td>
+                <td>${esc(row.actor || '-')}</td>
+                <td>${esc(auditActionLabel(row.action))}</td>
+                <td>${auditTarget(row)}</td>
+                <td>${statusBadge(row.status)}</td>
+                <td>${esc(row.message || '-')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+</script>
