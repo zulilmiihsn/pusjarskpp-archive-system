@@ -111,6 +111,7 @@ const SubActivitySyncImpl_ = {
 
       if (updated) {
         CacheHelper.invalidate(year);
+        bumpVersion();
         auditAction_(actor, 'SUBACT_SYNCED', {
           year: year,
           activityId: activity.activity_id,
@@ -175,6 +176,7 @@ const SubActivitySyncImpl_ = {
 
       ConfigRepository.deduplicateSubActivitySheetRows(year, payload.activityId);
       CacheHelper.invalidate(year);
+      bumpVersion();
 
       auditAction_(actor, 'ACTIVITY_REPAIRED', {
         year: year,

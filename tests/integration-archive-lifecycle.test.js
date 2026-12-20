@@ -168,6 +168,30 @@ integrationTest('WorkspaceController.resetWorkspace mencatat audit sebelum mengh
   }
 });
 
+integrationTest('deleteSubActivity menaikkan versi data agar cache client disegarkan', () => {
+  const stubs = createStubber();
+  let bumps = 0;
+  try {
+    stubs.stub(global, 'requireAdmin_', () => ({ username: 'admin', displayName: 'Admin', role: 'admin' }));
+    stubs.stub(global, 'auditAction_', () => {});
+    stubs.stub(global, 'bumpVersion', () => { bumps++; });
+    stubs.stub(CacheHelper, 'getConfig', () => ({
+      activities: [{ activity_id: 'lain_lain', activity_name: 'Lain-lain' }],
+      subActivities: [{ sub_activity_id: '07_testing', sub_activity_name: '07. Testing', folder_id: 'folder-testing', is_active: 'TRUE' }]
+    }));
+    stubs.stub(CacheHelper, 'invalidate', () => {});
+    stubs.stub(ConfigRepository, 'deactivateSubActivity', () => 1);
+    stubs.stub(SpreadsheetService, 'markRekapSubActivityInactive', () => {});
+    stubs.stub(SpreadsheetService, 'reconcileGlobalArchiveNumbers', () => ({}));
+    stubs.stub(WorkspaceController, 'getBootstrap', () => ({}));
+    const r = SubActivityController.deleteSubActivity({ activityId: 'lain_lain', subActivityId: '07_testing', year: 2026 });
+    assert.strictEqual(r.success, true);
+    assert.strictEqual(bumps, 1);
+  } finally {
+    stubs.restore();
+  }
+});
+
 integrationTest('Migrasi tidak menimpa header yang A1-nya kosong tetapi kolom lain berisi', () => {
   let writes = 0;
   const sheet = {

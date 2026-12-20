@@ -24,6 +24,7 @@ const SubActivityLifecycleImpl_ = {
       if (removed > 0) {
         SpreadsheetService.markRekapSubActivityInactive(activity, existingSub, SUB_ACTIVITY_INACTIVE_REASON.MANUAL);
         numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
+        bumpVersion();
       }
       CacheHelper.invalidate(year);
       auditAction_(actor, 'SUBACT_DELETED', {
@@ -67,6 +68,7 @@ const SubActivityLifecycleImpl_ = {
       if (removed > 0) {
         SpreadsheetService.markRekapSubActivityInactive(activity, existingSub, SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED);
         numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
+        bumpVersion();
       }
       CacheHelper.invalidate(year);
       auditAction_(actor, 'SUBACT_TRASHED', {
@@ -87,10 +89,12 @@ const SubActivityLifecycleImpl_ = {
 
   cleanupTrashedSubActivities: function (payload) {
     payload = payload || {};
-    return ConfigRepository.purgeInactiveSubActivities({
+    const result = ConfigRepository.purgeInactiveSubActivities({
       reason: SUB_ACTIVITY_INACTIVE_REASON.DRIVE_TRASHED,
       retentionDays: payload.retentionDays || TRASHED_SUB_ACTIVITY_RETENTION_DAYS
     });
+    if (result && result.removed > 0) bumpVersion();
+    return result;
   },
 
   cleanupOrphanedLainLainSheets: function (payload) {
@@ -162,6 +166,7 @@ const SubActivityLifecycleImpl_ = {
       const numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
       if (activity && subActivity) SpreadsheetService.clearRekapSubActivityInactiveMark(activity, subActivity);
       CacheHelper.invalidate(year);
+      bumpVersion();
       auditAction_(actor, 'SUBACT_RESTORED', {
         year: year,
         activityId: payload.activityId,
@@ -185,6 +190,7 @@ const SubActivityLifecycleImpl_ = {
       if (!(result > 0)) return { success: false, numberingRepair: null };
       const numberingRepair = SpreadsheetService.reconcileGlobalArchiveNumbers(year, { apply: true });
       CacheHelper.invalidate(year);
+      bumpVersion();
       auditAction_(actor, 'SUBACT_PURGED', {
         year: year,
         activityId: payload.activityId,
