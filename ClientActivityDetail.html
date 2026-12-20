@@ -14,6 +14,12 @@
     safeRenderActivityDetail_();
   };
 
+  const pendingSubRemovals_ = new Set();
+
+  function subRemovalKey_(activityId, subId) {
+    return JSON.stringify([getAuthGeneration(), state.bootstrap.settings.currentYear, activityId, subId]);
+  }
+
   let _syncing = false;
   let _syncIsSilent = false;
 
@@ -47,15 +53,21 @@
     }
 
     try {
+      const snapshot = state.bootstrap;
       const payload = { activityId: activity.activity_id, year: state.bootstrap.settings.currentYear };
+      let result;
       if (isSilent) {
-        const check = await api('syncSubActivities', { ...payload, checkOnly: true });
+        const visibleIds = (activity.subActivities || []).map(sub => sub.sub_activity_id);
+        const check = await api('syncSubActivities', { ...payload, checkOnly: true, visibleIds });
+        if (snapshot !== state.bootstrap) return;
+        if (_syncIsSilent && check.bootstrap) result = check;
         // Klik manual saat pemeriksaan berlangsung tetap meminta sinkronisasi penuh.
-        if (_syncIsSilent && (!check.needsSync || state.view !== 'activity_detail' ||
+        if (_syncIsSilent && ((!result && !check.needsSync) || state.view !== 'activity_detail' ||
             state.selectedActivityId !== payload.activityId)) return;
         if (isGuest() || state.bootstrap?.settings?.currentYear !== payload.year) return;
       }
-      const result = await api('syncSubActivities', payload);
+      if (!result) result = await api('syncSubActivities', payload);
+      if (snapshot !== state.bootstrap) return;
 
       // Selalu terapkan bootstrap terbaru, walau result.updated=false.
       // `updated` cuma menandai apakah sheet berubah DI sync ini — bukan apakah
@@ -139,7 +151,8 @@
       return;
     }
 
-    const subs = activity.subActivities || [];
+    const subs = (activity.subActivities || []).filter(sub =>
+      !pendingSubRemovals_.has(subRemovalKey_(activity.activity_id, sub.sub_activity_id)));
     const activityHistory = (state.bootstrap.history || []).filter(item => item.activity_id === activity.activity_id);
     const colorTheme = getActivityColor(activity.activity_id);
     const itemFolderUrl = (activity.targetFolder && activity.targetFolder.url) || subs.reduce((acc, s) => acc || (s.folder && s.folder.url ? s.folder.url : null), null);

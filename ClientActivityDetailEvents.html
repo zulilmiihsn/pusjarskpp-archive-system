@@ -23,74 +23,46 @@
     if (el) hideElementAnimated(el);
   }
 
-  async function submitDeleteSub_(deleteModal, deleteSubmitBtn, currentDeleteSubId) {
-    if (deleteSubmitBtn) {
-      deleteSubmitBtn.disabled = true;
-      deleteSubmitBtn.textContent = 'Menonaktifkan...';
+  async function submitSubRemoval_(modal, button, subId, trash) {
+    const activityId = state.selectedActivityId;
+    const year = state.bootstrap.settings.currentYear;
+    const session = getAuthGeneration();
+    const key = subRemovalKey_(activityId, subId);
+    if (pendingSubRemovals_.has(key)) return;
+    pendingSubRemovals_.add(key);
+    if (button) {
+      button.disabled = true;
+      button.textContent = trash ? 'Menghapus...' : 'Menonaktifkan...';
     }
-    hideElementAnimated(deleteModal);
-    const card = document.querySelector('.tall-card[data-sub-id="' + currentDeleteSubId + '"]');
+    hideElementAnimated(modal);
+    const card = document.querySelector('.tall-card[data-sub-id="' + subId + '"]');
     const undoHide = hideRowWithEmptyState_(card, {
       container: card ? card.closest('.subs-grid') : null,
       rowSelector: '.tall-card',
-      emptyHtml: typeof activityDetailEmptySubsHtml_ === 'function' ? activityDetailEmptySubsHtml_() : '',
+      emptyHtml: activityDetailEmptySubsHtml_(),
       hideWhenEmpty: true
     });
-
+    const sameContext = () => session === getAuthGeneration() && state.bootstrap?.settings?.currentYear === year;
     try {
-      const result = await api('deleteSubActivity', {
-        activityId: getActivity(state.selectedActivityId).activity_id,
-        subActivityId: currentDeleteSubId,
-        year: state.bootstrap.settings.currentYear
-      });
+      const result = await api(trash ? 'trashSubActivityFolder' : 'deleteSubActivity',
+        { activityId, subActivityId: subId, year });
+      if (!sameContext()) return;
+      if (!result?.success || !result.bootstrap) throw new Error('Perubahan belum terkonfirmasi. Segarkan halaman.');
       state.bootstrap = result.bootstrap;
-      if (state.view === 'activity_detail' && state.selectedActivityId === getActivity(state.selectedActivityId)?.activity_id) {
-        safeRenderActivityDetail_();
-      }
-      showToast('Sub-kegiatan dinonaktifkan dari menu aktif.');
+      markViewCacheStale('inactive');
+      showToast(trash ? 'Sub-kegiatan dihapus.' : 'Sub-kegiatan dinonaktifkan dari menu aktif.');
     } catch (error) {
-      showToast('Gagal menonaktifkan: ' + errorMessage(error));
+      if (!sameContext()) return;
+      showToast((trash ? 'Gagal memindahkan folder: ' : 'Gagal menonaktifkan: ') + errorMessage(error));
       undoHide();
     } finally {
-      if (deleteSubmitBtn) {
-        deleteSubmitBtn.disabled = false;
-        deleteSubmitBtn.textContent = 'Ya, Nonaktifkan';
+      pendingSubRemovals_.delete(key);
+      if (button) {
+        button.disabled = false;
+        button.textContent = trash ? 'Ya, Hapus' : 'Ya, Nonaktifkan';
       }
-    }
-  }
-
-  async function submitTrashSub_(trashModal, trashSubmitBtn, currentTrashSubId) {
-    if (trashSubmitBtn) {
-      trashSubmitBtn.disabled = true;
-      trashSubmitBtn.textContent = 'Menghapus...';
-    }
-    hideElementAnimated(trashModal);
-    const card = document.querySelector('.tall-card[data-sub-id="' + currentTrashSubId + '"]');
-    const undoHide = hideRowWithEmptyState_(card, {
-      container: card ? card.closest('.subs-grid') : null,
-      rowSelector: '.tall-card',
-      emptyHtml: typeof activityDetailEmptySubsHtml_ === 'function' ? activityDetailEmptySubsHtml_() : '',
-      hideWhenEmpty: true
-    });
-
-    try {
-      const result = await api('trashSubActivityFolder', {
-        activityId: getActivity(state.selectedActivityId).activity_id,
-        subActivityId: currentTrashSubId,
-        year: state.bootstrap.settings.currentYear
-      });
-      state.bootstrap = result.bootstrap;
-      if (state.view === 'activity_detail' && state.selectedActivityId === getActivity(state.selectedActivityId)?.activity_id) {
+      if (sameContext() && state.view === 'activity_detail' && state.selectedActivityId === activityId) {
         safeRenderActivityDetail_();
-      }
-      showToast('Sub-kegiatan dihapus.');
-    } catch (error) {
-      showToast('Gagal memindahkan folder: ' + errorMessage(error));
-      undoHide();
-    } finally {
-      if (trashSubmitBtn) {
-        trashSubmitBtn.disabled = false;
-        trashSubmitBtn.textContent = 'Ya, Hapus';
       }
     }
   }
@@ -122,7 +94,7 @@
     document.getElementById('btn-cancel-delete-sub')?.addEventListener('click', () => closeModal_('delete-sub-modal'));
     document.getElementById('btn-cancel-delete-sub-icon')?.addEventListener('click', () => closeModal_('delete-sub-modal'));
     deleteModal?.addEventListener('click', e => { if (e.target === deleteModal) closeModal_('delete-sub-modal'); });
-    deleteSubmitBtn?.addEventListener('click', () => submitDeleteSub_(deleteModal, deleteSubmitBtn, currentDeleteSubId));
+    deleteSubmitBtn?.addEventListener('click', () => submitSubRemoval_(deleteModal, deleteSubmitBtn, currentDeleteSubId, false));
 
     const trashModal = document.getElementById('trash-sub-modal');
     const trashSubmitBtn = document.getElementById('btn-submit-trash-sub');
@@ -141,7 +113,7 @@
     document.getElementById('btn-cancel-trash-sub')?.addEventListener('click', () => closeModal_('trash-sub-modal'));
     document.getElementById('btn-cancel-trash-sub-icon')?.addEventListener('click', () => closeModal_('trash-sub-modal'));
     trashModal?.addEventListener('click', e => { if (e.target === trashModal) closeModal_('trash-sub-modal'); });
-    trashSubmitBtn?.addEventListener('click', () => submitTrashSub_(trashModal, trashSubmitBtn, currentTrashSubId));
+    trashSubmitBtn?.addEventListener('click', () => submitSubRemoval_(trashModal, trashSubmitBtn, currentTrashSubId, true));
   }
 
   function bindAddParentFolderModal_(activity, colorTheme) {

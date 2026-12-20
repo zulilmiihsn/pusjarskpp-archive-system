@@ -3,15 +3,21 @@
 const CACHE_TTL_SECONDS = 21600; // max TTL GAS CacheService (6 jam); aman krn tiap mutasi invalidate cache eksplisit
 // Naikkan versi saat struktur/invariant config berubah agar deployment baru tidak
 // membaca snapshot lama yang masih valid menurut TTL enam jam.
-const CACHE_KEY_PREFIX = 'cfg_v2_';
+const CACHE_KEY_PREFIX = 'cfg_v3_';
 const CACHE_KEY_ALL = 'cfg_all';
 const CACHE_CHUNK_SIZE = 90000;
 
+function configCacheKey_(year) {
+  return CACHE_KEY_PREFIX + year + '_' + getVersion().version;
+}
+
 const CacheHelper = {
   getConfig: function(year) {
-    const key = CACHE_KEY_PREFIX + String(year);
+    // Capture the version before reading Sheets so late reads cannot refill a newer cache.
+    let key;
     try {
       const cache = CacheService.getScriptCache();
+      key = configCacheKey_(year);
       const cached = this._getLargeCache(cache, key);
       if (cached) {
         const parsed = JSON.parse(cached);
@@ -20,13 +26,13 @@ const CacheHelper = {
     } catch (e) {
       console.warn('CacheHelper.getConfig cache read error: ' + e.message);
     }
-    return this._fetchAndStore(year);
+    return key ? this._fetchAndStore(year, key) : ConfigRepository.loadAll(year);
   },
 
   invalidate: function (year) {
     try {
       const cache = CacheService.getScriptCache();
-      this._removeLargeCache(cache, CACHE_KEY_PREFIX + String(year));
+      this._removeLargeCache(cache, configCacheKey_(year));
     } catch (e) {
       console.warn('CacheHelper.invalidate error: ' + e.message);
     }
@@ -39,7 +45,7 @@ const CacheHelper = {
       const years = existing ? JSON.parse(existing) : [];
       if (years.indexOf(year) === -1) {
         years.push(year);
-        cache.put(CACHE_KEY_ALL, JSON.stringify(years), CACHE_TTL_SECONDS + 60);
+        cache.put(CACHE_KEY_ALL, JSON.stringify(years), CACHE_TTL_SECONDS);
       }
     } catch (e) {
       console.warn('CacheHelper._registerYear_ error: ' + e.message);
@@ -61,18 +67,17 @@ const CacheHelper = {
     try {
       const cache = CacheService.getScriptCache();
       const registry = this._getCachedYearRegistry_();
-      registry.forEach(y => this._removeLargeCache(cache, CACHE_KEY_PREFIX + String(y)));
+      registry.forEach(y => this._removeLargeCache(cache, configCacheKey_(y)));
       cache.remove(CACHE_KEY_ALL);
     } catch (e) {
       console.warn('CacheHelper.invalidateAll error: ' + e.message);
     }
   },
 
-  _fetchAndStore: function(year) {
+  _fetchAndStore: function(year, key) {
     const config = ConfigRepository.loadAll(year);
     try {
       const cache = CacheService.getScriptCache();
-      const key = CACHE_KEY_PREFIX + String(year);
       const serialized = JSON.stringify(config);
       this._putLargeCache(cache, key, serialized, CACHE_TTL_SECONDS);
       this._registerYear_(year);

@@ -4,7 +4,7 @@
  * SubActivitySyncService — Drive folder synchronization and activity mapping repair.
  */
 
-function checkSubActivitiesNeedSync_(year, activityId) {
+function checkSubActivitiesNeedSync_(year, activityId, visibleIds) {
   const config = CacheHelper.getConfig(year);
   const activity = ConfigService.findActivity(config, activityId);
   if (!activity) throw new Error('Kegiatan tidak ditemukan.');
@@ -20,7 +20,7 @@ function checkSubActivitiesNeedSync_(year, activityId) {
     seen.add(id);
     const sub = byFolder.get(id);
     if (!sub) return true;
-    if (!isTrue_(sub.is_active)) return canRestoreSyncedSub_(sub);
+    if (!isTrue_(sub.is_active)) return canRestoreSyncedSub_(sub) && !entry.folder.isTrashed();
     const path = String(sub.folder_path || '');
     return sub.sub_activity_name !== entry.folder.getName() ||
       (sub.parent_folder_id || '') !== (entry.parentFolderId || '') ||
@@ -29,6 +29,14 @@ function checkSubActivitiesNeedSync_(year, activityId) {
   const missing = existing.some(function (sub) {
     return isTrue_(sub.is_active) && sub.folder_id && !seen.has(sub.folder_id);
   });
+  if (!changed && !missing && Array.isArray(visibleIds)) {
+    const active = new Set(existing.filter(sub => isTrue_(sub.is_active)).map(sub => sub.sub_activity_id));
+    if (active.size !== visibleIds.length || visibleIds.some(id => !active.has(id))) {
+      // Drive and Sheets agree, but a tab still displays an older snapshot.
+      CacheHelper.invalidate(year);
+      return { needsSync: false, bootstrap: SettingsController.getBootstrap(year, ConfigRepository.loadAll(year)) };
+    }
+  }
   return { needsSync: changed || missing };
 }
 
@@ -68,7 +76,7 @@ const SubActivitySyncImpl_ = {
     Validator.requireString(payload.activityId, 'Activity ID');
 
     if (payload.checkOnly === true) {
-      return checkSubActivitiesNeedSync_(year, payload.activityId);
+      return checkSubActivitiesNeedSync_(year, payload.activityId, payload.visibleIds);
     }
 
     return withLock_(() => {

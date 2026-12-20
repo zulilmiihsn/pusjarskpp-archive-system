@@ -143,7 +143,10 @@
         if (typeof reloadTpl === 'function') reloadTpl(null, true); // true = silent background SWR
         return;
       }
-      state.bootstrap = await api('getBootstrap');
+      const previous = state.bootstrap;
+      const next = await api('getBootstrap');
+      if (state.bootstrap !== previous) return;
+      state.bootstrap = next;
       populateDashboardNav();
     } catch (e) {
       console.warn('smartRefresh bootstrap failed:', e && e.message ? e.message : e);

@@ -135,7 +135,7 @@ function _syncAddNewEntry_(entry, folder, folderName, activity, year, spreadshee
 }
 
 function _syncRestoreEntry_(entry, folder, folderName, existingSub, activity, year, spreadsheet, spreadsheetFileId) {
-  if (!canRestoreSyncedSub_(existingSub)) return false;
+  if (!canRestoreSyncedSub_(existingSub) || folder.isTrashed()) return false;
   const formalArchiveName = existingSub.formal_archive_name || wsSuggestFormalArchiveName_(activity, folderName);
   const targetSheetName = existingSub.target_sheet_name || wsSuggestDetailSheetName_(activity, folderName, spreadsheet);
   const restoredSub = ConfigRepository.updateSubActivityMapping({
