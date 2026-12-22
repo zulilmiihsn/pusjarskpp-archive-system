@@ -193,15 +193,19 @@ const ArchiveDraftImpl_ = {
 
       let rekapWarning = '';
       if (log.spreadsheet_row_number || log.final_file_id) {
+        if (!log.final_file_id) {
+          throw new Error('ID berkas tidak tersedia. Periksa riwayat sebelum menghapus arsip.');
+        }
         const actualDeletedRow = SpreadsheetService.deleteArchiveRowAndReorder(
           activity, subActivity, Number(log.spreadsheet_row_number) || 0, log.final_file_id
         );
-        if (actualDeletedRow) {
-          rekapWarning = refreshArchiveRekap_(activity, subActivity, {}).warning;
-          ConfigRepository.decrementArchiveLogRows(
-            log.spreadsheet_file_id, actualDeletedRow, log.activity_id, log.sub_activity_id
-          );
+        if (!actualDeletedRow) {
+          throw new Error('Baris detail tidak dapat dihapus. File dan riwayat dipertahankan. Periksa tautan Drive.');
         }
+        rekapWarning = refreshArchiveRekap_(activity, subActivity, {}).warning;
+        ConfigRepository.decrementArchiveLogRows(
+          log.spreadsheet_file_id, actualDeletedRow, log.activity_id, log.sub_activity_id
+        );
       }
 
       ConfigRepository.deleteArchiveLog(payload.archiveId);

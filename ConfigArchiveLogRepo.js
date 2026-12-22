@@ -163,8 +163,9 @@ const ConfigArchiveLogRepo_ = {
     const next = data.map(row => {
       let position = null;
       if (cleanId_(row[bookCol]) === spreadsheetId && row[actCol] === activityId && row[subCol] === subActivityId) {
-        position = rowByFile.get(cleanId_(row[fileCol]));
-        if (!position && rowByOriginalRow) position = rowByOriginalRow.get(Number(row[rowCol]));
+        const fileId = cleanId_(row[fileCol]);
+        // A stale row hint must never attach a known file to a different archive.
+        position = fileId ? rowByFile.get(fileId) : rowByOriginalRow?.get(Number(row[rowCol]));
       }
       if (!position || position === Number(row[rowCol])) return [row[rowCol]];
       changed = true;

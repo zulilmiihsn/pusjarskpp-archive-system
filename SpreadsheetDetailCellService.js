@@ -260,8 +260,8 @@ function collectPersistedArchiveItemNumbers_(sheet) {
       const col = data.columnMap[field] || (DETAIL_FALLBACK_START_COL + fallbackIndex);
       metadata[field] = row[col - 1];
     });
-    if (!isPersistedArchiveDetailRow_(metadata)) return;
     const itemNumber = String(row[itemCol - 1] || '').trim();
+    if (!itemNumber && !isPersistedArchiveDetailRow_(metadata)) return;
     if (!itemNumber) {
       throw new Error('Baris arsip ' + (DETAIL_DATA_START_ROW + index) + ' tidak memiliki Nomor Item Arsip.');
     }

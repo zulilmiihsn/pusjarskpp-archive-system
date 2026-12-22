@@ -22,8 +22,8 @@ const SpreadsheetArchiveWriteImpl_ = {
   appendArchiveRow: function (activity, subActivity, metadata) {
     const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
     const sheet = ensureDetailSheet_(ss, activity, subActivity);
-    const rowIndex = findWritableDetailRow_(sheet);
     const startCol = getDetailStartColumn_(sheet);
+    const rowIndex = findWritableDetailRow_(sheet, startCol);
 
     const result = {
       spreadsheetId: ss.getId(),
@@ -64,30 +64,7 @@ const SpreadsheetArchiveWriteImpl_ = {
     const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
     const sheet = ensureDetailSheet_(ss, activity, subActivity);
     const startCol = getDetailStartColumn_(sheet);
-    const checkCol = startCol + DETAIL_WRITABLE_CHECK_OFFSET;
-
-    const noteRow = findNoteRow_(sheet) || sheet.getLastRow() + 1;
-    let lastFilledRow = DETAIL_DATA_START_ROW - 1;
-
-    const numCheckRows = noteRow - DETAIL_DATA_START_ROW;
-    if (numCheckRows > 0) {
-      const checkValues = sheet.getRange(DETAIL_DATA_START_ROW, checkCol, numCheckRows, 1).getValues();
-      for (let i = numCheckRows - 1; i >= 0; i--) {
-        if (String(checkValues[i][0]).trim() !== '') {
-          lastFilledRow = DETAIL_DATA_START_ROW + i;
-          break;
-        }
-      }
-    }
-
-    const rowIndex = lastFilledRow + 1;
-    const blanksAvailable = noteRow - rowIndex;
-    const numRows = metadataList.length;
-
-    if (blanksAvailable < numRows) {
-      sheet.insertRowsBefore(noteRow, numRows - blanksAvailable);
-      invalidateNoteRowCache_(sheet);
-    }
+    const rowIndex = findWritableDetailRow_(sheet, startCol, metadataList.length);
 
     writeDetailRows_(sheet, rowIndex, startCol, metadataList);
     SpreadsheetApp.flush();
@@ -132,11 +109,14 @@ const SpreadsheetArchiveWriteImpl_ = {
 
   deleteArchiveRowAndReorder: function (activity, subActivity, rowNumber, fileId) {
     const ss = openSpreadsheetById_(getArchiveSpreadsheetId_(activity, subActivity));
-    const sheet = ensureDetailSheet_(ss, activity, subActivity);
+    const sheet = findExistingDetailSheet_(ss, subActivity);
+    if (!sheet) return null;
 
     const targetRow = fileId ? locateDetailRowByUrl_(sheet, fileId) : rowNumber;
 
     if (!targetRow || targetRow < DETAIL_DATA_START_ROW) return null;
+    const noteRow = findNoteRow_(sheet);
+    if (noteRow && targetRow >= noteRow) return null;
 
     try {
       sheet.deleteRow(targetRow);
@@ -148,23 +128,7 @@ const SpreadsheetArchiveWriteImpl_ = {
 
     // Pertahankan nomor_item_arsip baris terisi agar sinkron dengan nama file di Drive;
     // hanya bersihkan kolom nomor pada baris kosong hingga baris catatan.
-    const noteRow = findNoteRow_(sheet) || sheet.getLastRow() + 1;
-    const maxRows = Math.max(noteRow - DETAIL_DATA_START_ROW, 0);
-
-    if (maxRows > 0) {
-      const startCol = getDetailStartColumn_(sheet);
-      const itemNumberCol = startCol + DETAIL_ITEM_NUMBER_OFFSET;
-      const writableCol = startCol + DETAIL_WRITABLE_CHECK_OFFSET;
-
-      const firstBlank = findFirstBlankInRange_(sheet, DETAIL_DATA_START_ROW, noteRow - 1, writableCol);
-      const filledRowsCount = firstBlank ? (firstBlank - DETAIL_DATA_START_ROW) : maxRows;
-
-      const blankRowsCount = maxRows - filledRowsCount;
-      if (blankRowsCount > 0) {
-        sheet.getRange(DETAIL_DATA_START_ROW + filledRowsCount, itemNumberCol, blankRowsCount, 1).clearContent();
-        sheet.getRange(DETAIL_DATA_START_ROW + filledRowsCount, startCol, blankRowsCount, 1).clearContent();
-      }
-    }
+    // Nomor sendiri sudah merupakan data. Baris kosong tidak memerlukan penghapusan tambahan.
 
     return targetRow;
   },

@@ -82,24 +82,38 @@ function clearDetailRows_(sheet) {
   ).clearContent();
 }
 
-function findWritableDetailRow_(sheet) {
-  ensureInstructionNoteSpacing_(sheet);
-  const noteRow = findNoteRow_(sheet) || (sheet.getLastRow() + 1);
-  const startCol = getDetailStartColumn_(sheet);
-  const maxWritableRow = Math.max(noteRow - 2, DETAIL_DATA_START_ROW);
-  const blank = findFirstBlankInRange_(
-    sheet,
-    DETAIL_DATA_START_ROW,
-    maxWritableRow,
-    startCol + DETAIL_WRITABLE_CHECK_OFFSET
-  );
-  if (blank) return blank;
+function findWritableDetailRow_(sheet, startCol = getDetailStartColumn_(sheet), bulkCount = 0) {
+  const spacingChanged = ensureInstructionNoteSpacing_(sheet);
+  const noteRow = findNoteRow_(sheet);
+  const start = DETAIL_DATA_START_ROW;
+  const end = noteRow ? noteRow - 2 : sheet.getLastRow();
+  const count = end - start + 1;
+  let rowIndex = start;
+  if (count > 0) {
+    const range = sheet.getRange(start, 1, count, sheet.getLastColumn());
+    const values = range.getValues();
+    const formulas = range.getFormulas();
+    const location = startCol + DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
+    const links = sheet.getRange(start, location, count, 1).getRichTextValues();
+    for (let i = 0; i < count; i++) {
+      const occupied = values[i].some(value => value !== '' && value != null) ||
+        formulas[i].some(Boolean) || links[i][0]?.getLinkUrl();
+      // Simpan tunggal boleh mengisi celah. Impor massal harus berurutan setelah data terakhir.
+      if (!occupied && !bulkCount) break;
+      if (occupied) rowIndex = start + i + 1;
+    }
+  }
 
-  sheet.insertRowBefore(noteRow);
-  invalidateNoteRowCache_(sheet);
-  ensureInstructionNoteSpacing_(sheet);
-  const newNoteRow = findNoteRow_(sheet) || (sheet.getLastRow() + 1);
-  return Math.max(newNoteRow - 2, DETAIL_DATA_START_ROW);
+  const lastNeeded = rowIndex + (bulkCount || 1) - 1;
+  const availableEnd = noteRow ? end : sheet.getMaxRows();
+  if (lastNeeded > availableEnd) {
+    if (noteRow) sheet.insertRowsBefore(noteRow - 1, lastNeeded - availableEnd);
+    else sheet.insertRowsAfter(availableEnd, lastNeeded - availableEnd);
+    invalidateNoteRowCache_(sheet);
+  }
+  // Terapkan perubahan struktur sebelum penulisan melalui Sheets API.
+  if (spacingChanged || lastNeeded > availableEnd) SpreadsheetApp.flush();
+  return rowIndex;
 }
 
 function getDetailStartColumn_(sheet) {

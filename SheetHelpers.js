@@ -23,7 +23,7 @@ function findNoteRow_(sheet) {
     return noteRowCache_[sheetId];
   }
   const lastRow = Math.max(sheet.getLastRow(), 1);
-  const values = sheet.getRange(1, 1, lastRow, Math.min(sheet.getLastColumn(), 6)).getValues();
+  const values = sheet.getRange(1, 1, lastRow, Math.max(1, Math.min(sheet.getLastColumn(), 6))).getValues();
   for (let r = 0; r < values.length; r++) {
     const rowStr = values[r].join(' ');
     if (rowStr.indexOf('Keterangan Petunjuk Pengisian') >= 0) {
@@ -39,22 +39,20 @@ function ensureInstructionNoteSpacing_(sheet) {
   if (!sheet) return false;
   invalidateNoteRowCache_(sheet);
   const noteRow = findNoteRow_(sheet);
-  if (!noteRow || noteRow <= 2) return false;
-
-  const prevRowIndex = noteRow - 1;
-  const prevRowValues = sheet.getRange(prevRowIndex, 1, 1, Math.min(sheet.getLastColumn(), 15)).getDisplayValues()[0];
-  const hasContentAbove = prevRowValues.some(function (val) {
-    return String(val || '').trim() !== '';
-  });
+  if (!noteRow) return false;
 
   const sheetName = sheet.getName();
   const isRekap = (sheetName === REKAP_SHEET_NAME || sheetName === 'Daftar Berkas Arsip Aktip' || sheetName === 'Daftar Berkas Arsip Aktif');
-  const isTouchingTableGrid = isRekap ? noteRow <= 22 : noteRow <= 33;
+  if (noteRow < (isRekap ? REKAP_DATA_START_ROW : DETAIL_DATA_START_ROW)) {
+    throw new Error('Posisi petunjuk pengisian berada sebelum area data.');
+  }
+  const isTouchingTableGrid = isRekap ? noteRow <= 22 : noteRow < DETAIL_NOTE_FALLBACK_ROW;
+  const hasContentAbove = !sheet.getRange(noteRow - 1, 1, 1, sheet.getLastColumn()).isBlank();
 
   if (hasContentAbove || isTouchingTableGrid) {
     sheet.insertRowBefore(noteRow);
     try {
-      sheet.getRange(noteRow, 1, 1, Math.max(sheet.getLastColumn(), 15)).clearBorders();
+      sheet.getRange(noteRow, 1, 1, sheet.getLastColumn()).setBorder(false, false, false, false, false, false);
     } catch (e) {
       console.warn('ensureInstructionNoteSpacing_ gagal hapus border: ' + e.message);
     }

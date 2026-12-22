@@ -70,7 +70,11 @@ const ArchiveEditImpl_ = {
     if (log.final_file_id) requireWithinWorkspace_(log.final_file_id, year);
 
     return withLock_(function () {
-      const freshLog = ConfigRepository.getArchiveLog(payload.archiveId) || log;
+      const freshLog = ConfigRepository.getArchiveLog(payload.archiveId);
+      if (!freshLog || freshLog.final_file_id !== log.final_file_id ||
+          freshLog.activity_id !== activity.activity_id || freshLog.sub_activity_id !== subActivity.sub_activity_id) {
+        throw new Error('Riwayat arsip berubah. Segarkan halaman sebelum mengedit.');
+      }
       const resolved = _archiveResolveEditableRow_(activity, subActivity, freshLog);
       const currentRowNumber = resolved.strictRowNumber;
       if (!currentRowNumber) {
@@ -137,7 +141,7 @@ function _archiveResolveEditableRow_(activity, subActivity, log) {
       activity, subActivity, log.final_file_id, rowHint
     ) || {};
   }
-  const strictRowNumber = existingRowData._resolved_row_number || 0;
+  const strictRowNumber = log.final_file_id ? existingRowData._resolved_row_number || 0 : 0;
   const currentRowNumber = strictRowNumber || rowHint;
   let originalItemNumber = existingRowData.nomor_item_arsip || '';
   if (!originalItemNumber) {

@@ -17,14 +17,13 @@ const ArchiveStepImpl_ = {
       return field.activity_id === payload.activityId && isTrue_(field.is_visible_in_form);
     });
     Validator.requireMetadata(payload.metadata, fields);
-    ArchiveController._validateUniqueMetadata(payload, activity, subActivity, null);
+    const autoItemNumber = !payload.metadata.nomor_item_arsip || getArchiveItemNumberMode_(payload.metadata) === 'AUTO';
+    if (!autoItemNumber) ArchiveController._validateUniqueMetadata(payload, activity, subActivity, null);
 
     const sourceFile = DriveService.getFileFromInput(payload);
     const metadata = ArchiveController._prepareMetadata(payload, activity, subActivity, sourceFile.getName());
 
-    let autoItemNumber = false;
-    if (!metadata.nomor_item_arsip) {
-      autoItemNumber = true;
+    if (autoItemNumber) {
       const nextNum = SpreadsheetService.getNextItemNumber(activity, subActivity);
       metadata.nomor_item_arsip = String(nextNum).padStart(2, '0');
       metadata.lokasi_simpan = MetadataService.buildFinalFileName(metadata, sourceFile.getName());

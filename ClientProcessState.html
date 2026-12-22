@@ -204,7 +204,7 @@
         }
       });
       const currentItem = state.draft && state.draft.metadata && state.draft.metadata.nomor_item_arsip;
-      if (defaults.next_item_number && (!currentItem || currentItem === '01')) {
+      if (defaults.next_item_number && state.draft.metadata._nomor_item_arsip_mode !== 'MANUAL' && (!currentItem || currentItem === '01')) {
         const nextNum = defaults.next_item_number.toString().padStart(2, '0');
         if (state.draft.metadata.nomor_item_arsip !== nextNum) {
           state.draft.metadata.nomor_item_arsip = nextNum;
