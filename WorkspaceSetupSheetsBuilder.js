@@ -28,6 +28,13 @@ function wsBuildLeafSubActivityEntries_(rootName, rootParts, targetFolder, activ
   const baseParts = rootParts || [];
 
   function findGroupName_(ancestors) {
+    if (wsActivityId_(activity) === 'latsar_cpns') {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const name = ancestors[i].getName();
+        if (wsLatsarRegion_(name)) return name;
+      }
+      return '';
+    }
     if (wsActivityId_(activity) !== 'kepemimpinan') return '';
     for (let i = 0; i < ancestors.length; i++) {
       if (wsLeadershipGroupKey_(ancestors[i].getName())) return ancestors[i].getName();
@@ -117,29 +124,42 @@ function wsSuggestFormalArchiveName_(activity, folderName) {
  * @param {ArchiveActivity} activity
  * @param {string} folderName
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} spreadsheet
+ * @param {string} [groupName] Regional group for a nested Latsar folder.
  * @return {string}
  */
-function wsSuggestDetailSheetName_(activity, folderName, spreadsheet) {
-  const candidate = wsPreferredDetailSheetCandidate_(activity, folderName);
+function wsSuggestDetailSheetName_(activity, folderName, spreadsheet, groupName) {
+  const candidate = wsPreferredDetailSheetCandidate_(activity, folderName, groupName);
   const existing = wsFindMatchingSheetName_(spreadsheet, folderName, candidate);
   return existing || candidate || wsStripLeadingIndex_(folderName) || folderName;
+}
+
+function wsLatsarRegion_(name) {
+  if (/\bbengkayang\b/i.test(name)) return 'Bengkayang';
+  if (/\b(?:kutim|kutai[\s-]*timur)\b/i.test(name)) return 'Kutim';
+  return '';
+}
+
+function wsLatsarSheetName_(name, groupName) {
+  const text = wsNormalizeMappingText_(name);
+  const region = wsLatsarRegion_(text) || wsLatsarRegion_(groupName);
+  const ordinal = text.match(/\bak\s*(\d+|[ivxlcdm]+)\b/) ||
+    text.match(/(?:^|\b(?:kutim|kutai timur|bengkayang) )(\d+|[ivxlcdm]+)$/);
+  if (!ordinal && !region) return '';
+  return 'Latsar' + (region ? ' ' + region : '') + (ordinal ? ' Ak ' + ordinal[1].toUpperCase() : '');
 }
 
 /**
  * Generate preferred candidate sheet tab name from folder name and activity type.
  * @param {ArchiveActivity} activity
  * @param {string} folderName
+ * @param {string} [groupName] Regional group for a nested Latsar folder.
  * @return {string}
  */
-function wsPreferredDetailSheetCandidate_(activity, folderName) {
+function wsPreferredDetailSheetCandidate_(activity, folderName, groupName) {
   const name = wsStripLeadingIndex_(folderName);
   const activityId = wsActivityId_(activity);
   if (activityId === 'latsar_cpns') {
-    const angkatan = name.match(/Angkatan\s+([IVXLCDM]+|\d+)/i);
-    if (angkatan) return 'Latsar Ak ' + angkatan[1].toUpperCase();
-    const kutim = name.match(/Kutim\s+(\d+)/i);
-    if (kutim) return 'Latsar Kutim ' + kutim[1];
-    if (/Bengkayang/i.test(name)) return 'Latsar Bengkayang';
+    return wsLatsarSheetName_(name, groupName) || name;
   }
   if (activityId === 'kepemimpinan') {
     return name.replace(/\s*Tahun\s+20\d{2}\b/i, '').trim();
@@ -160,17 +180,29 @@ function wsFindMatchingSheetName_(spreadsheet, folderName, candidate) {
   const normalizedCandidate = wsNormalizeMappingText_(candidate);
   const rekapName = wsNormalizeMappingText_(REKAP_SHEET_NAME);
   const sheets = spreadsheet.getSheets();
+  const latsar = /^latsar (?:ak |kutim\b|bengkayang\b)/.test(normalizedCandidate);
+  let alternative = '';
   for (let i = 0; i < sheets.length; i++) {
     const sheetName = sheets[i].getName();
     const normalizedSheet = wsNormalizeMappingText_(sheetName);
     if (!normalizedSheet || normalizedSheet === rekapName) continue;
     if (normalizedCandidate && normalizedSheet === normalizedCandidate) return sheetName;
-    if (normalizedFolder && normalizedSheet === normalizedFolder) return sheetName;
-    if (normalizedCandidate && (normalizedSheet.indexOf(normalizedCandidate) >= 0 || normalizedCandidate.indexOf(normalizedSheet) >= 0)) {
+    if (latsar) {
+      // A leaf named Angkatan I may belong to a regional group. Never match it by leaf alone.
+      const label = wsNormalizeMappingText_(wsStripLeadingIndex_(sheetName));
+      if (!/^(?:latsar )?(?:(?:kutim|kutai timur|bengkayang) )?(?:ak )?(?:\d+|[ivxlcdm]+)$/.test(label)) continue;
+      const alias = wsLatsarSheetName_(label);
+      if (alias && wsLatsarRegion_(alias) === wsLatsarRegion_(candidate) &&
+          extractSubActivityOrdinal_(alias) === extractSubActivityOrdinal_(candidate)) {
+        alternative = sheetName;
+      }
+    } else if (normalizedFolder && normalizedSheet === normalizedFolder) {
       return sheetName;
+    } else if (normalizedCandidate && (normalizedSheet.indexOf(normalizedCandidate) >= 0 || normalizedCandidate.indexOf(normalizedSheet) >= 0)) {
+      if (!alternative) alternative = sheetName;
     }
   }
-  return '';
+  return alternative;
 }
 
 /**

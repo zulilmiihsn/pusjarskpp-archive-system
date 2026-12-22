@@ -97,6 +97,33 @@ function readDetailFileIds_(sheet, column, count) {
     extractDriveFileIdFromDetailValue_(formulas[i][0]) || extractDriveFileIdFromDetailValue_(values[i][0]));
 }
 
+// A changed tab mapping can hide a row that is still linked in this workbook.
+function canRestoreDetailRow_(cache, spreadsheetId, fileId) {
+  const id = cleanId_(spreadsheetId);
+  if (!cache.has(id)) {
+    const linked = new Set();
+    try {
+      openSpreadsheetById_(id).getSheets().forEach(function (sheet) {
+        const count = sheet.getLastRow() - DETAIL_DATA_START_ROW + 1;
+        const width = sheet.getLastColumn();
+        if (count < 1 || !width) return;
+        const columns = getDetailColumnMap_(sheet, width);
+        const column = columns.lokasi_simpan || DETAIL_FALLBACK_START_COL + DETAIL_FIELD_ORDER.indexOf('lokasi_simpan');
+        if (column > width) return;
+        readDetailFileIds_(sheet, column, count).forEach(function (value) {
+          if (value) linked.add(value);
+        });
+      });
+      cache.set(id, linked);
+    } catch (error) {
+      console.warn('Tidak dapat memeriksa tautan detail: ' + error.message);
+      cache.set(id, null);
+    }
+  }
+  const links = cache.get(id);
+  return !!links && !links.has(fileId);
+}
+
 function locateDetailRowByUrl_(sheet, url) {
   const fileId = extractDriveFileIdFromDetailValue_(url) || (/^[-\w]{25,}$/.test(url) ? url : '');
   if (!fileId) return 0;

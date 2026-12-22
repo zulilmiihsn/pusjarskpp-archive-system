@@ -82,6 +82,7 @@ function buildSyncedArchiveLogUpdates_(logRow) {
 function wsSyncExistingFilesInFolder_(year, report, startTime) {
   const config = CacheHelper.getConfig(year);
   const existingKeys = ConfigRepository.getArchiveLogKeyMap(year);
+  const linkedFiles = new Map();
   const allLogsToAppend = [];
   const allLogUpdates = [];
   const HARD_BUDGET_MS = 4.5 * 60 * 1000;
@@ -172,6 +173,16 @@ function wsSyncExistingFilesInFolder_(year, report, startTime) {
           const existingLog = log && log.status !== STATUS.FAILED ? log : null;
           const existingDetailRow = detailIndex.byFileId[file.id] || null;
           const action = resolveExistingArchiveSyncAction_(existingLog, existingDetailRow);
+          if (existingLog && (detailListing.missingSheet || log.syncConflict || !log.archive_id || Number(log.year) !== Number(year) ||
+              !log.activity_id || log.activity_id !== activity.activity_id ||
+              !log.sub_activity_id || log.sub_activity_id !== subActivity.sub_activity_id ||
+              !log.target_folder_id || cleanId_(log.target_folder_id) !== cleanId_(subActivity.folder_id) ||
+              !log.spreadsheet_file_id || cleanId_(log.spreadsheet_file_id) !== cleanId_(detailListing.spreadsheetId) ||
+              (action === 'REPAIR_ROW' && !canRestoreDetailRow_(linkedFiles, detailListing.spreadsheetId, file.id)))) {
+            conflicts++;
+            wsPushReport_(report, 'warning', 'Tujuan arsip tidak dapat dipastikan. Periksa log berkas: ' + file.name);
+            return;
+          }
           if (action === 'SKIP') {
             skippedExisting++;
             return;

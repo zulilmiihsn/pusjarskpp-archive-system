@@ -144,7 +144,7 @@ const WorkspaceSetupImpl_ = {
         const formalArchiveName = existingSub.formal_archive_name ||
           wsSuggestFormalArchiveName_(activity, subFolder.getName());
         const targetSheetName = existingSub.target_sheet_name ||
-          wsSuggestDetailSheetName_(activity, subFolder.getName(), subSpreadsheet);
+          wsSuggestDetailSheetName_(activity, subFolder.getName(), subSpreadsheet, entry.groupName || entry.parentFolderName);
         const mappingStatus = existingSub.mapping_status ||
           wsInferMappingStatus_(subFolder.getName(), formalArchiveName, targetSheetName);
         subActivityRows.push([

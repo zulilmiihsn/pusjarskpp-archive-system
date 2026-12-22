@@ -46,7 +46,8 @@ function _syncMigrateSingleParent_(sub, activity, year, existingSubs, entryByFol
   const heirName = heirFolder.getName();
   const oldSheetName = sub.target_sheet_name || sub.sub_activity_name;
   const spreadsheetFileId = sub.spreadsheet_file_id;
-  const newSheetName = wsSuggestDetailSheetName_(activity, heirName, null) || heirName;
+  const newSheetName = (wsActivityId_(activity) === 'latsar_cpns' && sub.target_sheet_name) ||
+    wsSuggestDetailSheetName_(activity, heirName, null, heirEntry.groupName || heirEntry.parentFolderName) || heirName;
   const renameOk = (oldSheetName && newSheetName && oldSheetName !== newSheetName)
     ? SpreadsheetService.renameSubActivitySheet(activity, oldSheetName, newSheetName, { spreadsheet_file_id: spreadsheetFileId })
     : true;
@@ -107,7 +108,7 @@ function _syncProcessEntry_(entry, activity, year, existingSubs) {
 
 function _syncAddNewEntry_(entry, folder, folderName, activity, year, spreadsheet, spreadsheetFileId) {
   const formalArchiveName = wsSuggestFormalArchiveName_(activity, folderName);
-  const targetSheetName = wsSuggestDetailSheetName_(activity, folderName, spreadsheet);
+  const targetSheetName = wsSuggestDetailSheetName_(activity, folderName, spreadsheet, entry.groupName || entry.parentFolderName);
   const subRow = ConfigRepository.addSubActivityRow({
     year: year,
     activityId: activity.activity_id,
@@ -137,7 +138,8 @@ function _syncAddNewEntry_(entry, folder, folderName, activity, year, spreadshee
 function _syncRestoreEntry_(entry, folder, folderName, existingSub, activity, year, spreadsheet, spreadsheetFileId) {
   if (!canRestoreSyncedSub_(existingSub) || folder.isTrashed()) return false;
   const formalArchiveName = existingSub.formal_archive_name || wsSuggestFormalArchiveName_(activity, folderName);
-  const targetSheetName = existingSub.target_sheet_name || wsSuggestDetailSheetName_(activity, folderName, spreadsheet);
+  const targetSheetName = existingSub.target_sheet_name ||
+    wsSuggestDetailSheetName_(activity, folderName, spreadsheet, entry.groupName || entry.parentFolderName);
   const restoredSub = ConfigRepository.updateSubActivityMapping({
     year: year,
     activityId: activity.activity_id,
@@ -172,7 +174,8 @@ function _syncUpdateEntry_(entry, folderName, existingSub, activity, year, sprea
     return false;
   }
   const formalArchiveName = existingSub.formal_archive_name || wsSuggestFormalArchiveName_(activity, folderName);
-  const targetSheetName = existingSub.target_sheet_name || wsSuggestDetailSheetName_(activity, folderName, spreadsheet);
+  const targetSheetName = existingSub.target_sheet_name ||
+    wsSuggestDetailSheetName_(activity, folderName, spreadsheet, entry.groupName || entry.parentFolderName);
   const updatedSub = ConfigRepository.updateSubActivityMapping({
     year: year,
     activityId: activity.activity_id,

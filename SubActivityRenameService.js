@@ -10,7 +10,7 @@ function applyRenameFolderInDrive_(activity, existingSub, year, newName, targetS
     folder.setName(newName);
     if (!targetSheetName || targetSheetName === oldFolderName) {
       const resolvedSs = wsResolveSpreadsheetForSubActivity_(activity, newName, year, null, existingSub.parent_folder_name);
-      targetSheetName = wsSuggestDetailSheetName_(activity, newName, resolvedSs);
+      targetSheetName = wsSuggestDetailSheetName_(activity, newName, resolvedSs, existingSub.parent_folder_name);
     }
     if (!formalArchiveName || formalArchiveName === oldFolderName) {
       formalArchiveName = wsSuggestFormalArchiveName_(activity, newName);

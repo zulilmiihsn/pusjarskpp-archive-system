@@ -27,19 +27,30 @@ const ConfigArchiveLogRepo_ = {
     const rowCol = headers.indexOf('spreadsheet_row_number');
     const fileCol = headers.indexOf('final_file_id');
     const yearCol = headers.indexOf('year');
+    const statusCol = headers.indexOf('status');
     const data = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
     const map = {};
+    const completed = new Set();
     data.forEach(function (r) {
-      if (yearCol !== -1 && r[yearCol] && Number(r[yearCol]) !== selectedYear) return;
-      const logEntry = objectFromHeaders_(headers, r);
+      const otherYear = yearCol !== -1 && r[yearCol] && Number(r[yearCol]) !== selectedYear;
+      const logEntry = otherYear ? null : objectFromHeaders_(headers, r);
+      const finalFileId = fileCol !== -1 ? cleanId_(r[fileCol] || '') : '';
+      const fileKey = 'file:' + finalFileId;
+      const isCompleted = [STATUS.COMPLETED, 'SUCCESS'].includes(r[statusCol]);
+      // Reserve completed Drive IDs across years without exposing another year's log.
+      if (finalFileId && isCompleted) {
+        map[fileKey] = otherYear || completed.has(fileKey) ? { syncConflict: true } : logEntry;
+        completed.add(fileKey);
+      } else if (logEntry && finalFileId && !completed.has(fileKey)) {
+        map[fileKey] = logEntry;
+      }
+      if (!logEntry) return;
       const spreadsheetId = ssCol !== -1 ? cleanId_(r[ssCol] || '') : '';
       const rowNumber = rowCol !== -1 ? String(r[rowCol] || '').trim() : '';
       if (spreadsheetId && rowNumber) {
         const sheetKey = detailArchiveRowKey_(spreadsheetId, logEntry.activity_id, logEntry.sub_activity_id, rowNumber);
         map[sheetKey] = logEntry;
       }
-      const finalFileId = fileCol !== -1 ? cleanId_(r[fileCol] || '') : '';
-      if (finalFileId) map['file:' + finalFileId] = logEntry;
     });
     return map;
   },
